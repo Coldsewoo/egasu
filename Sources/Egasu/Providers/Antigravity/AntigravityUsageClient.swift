@@ -72,7 +72,8 @@ struct AntigravityUsageClient: Sendable {
                 "x-codeium-csrf-token": csrf,
             ],
             body: body,
-            timeout: 10
+            timeout: 10,
+            allowsRedirects: method != "RetrieveUserQuotaSummary"
         )
         return try? await lsHTTP.send(request)
     }
@@ -127,7 +128,8 @@ struct AntigravityUsageClient: Sendable {
                 url: url,
                 token: token,
                 userAgent: Self.clientUserAgent,
-                payload: Data("{}".utf8)
+                payload: Data("{}".utf8),
+                allowsRedirects: false
             )
             let response: HTTPResponse
             do {
@@ -162,7 +164,13 @@ struct AntigravityUsageClient: Sendable {
         return sawAuthFailure ? .authFailed : .unavailable
     }
 
-    static func cloudCodeRequest(url: URL, token: String, userAgent: String, payload: Data) -> HTTPRequest {
+    static func cloudCodeRequest(
+        url: URL,
+        token: String,
+        userAgent: String,
+        payload: Data,
+        allowsRedirects: Bool = true
+    ) -> HTTPRequest {
         HTTPRequest(
             method: "POST",
             url: url,
@@ -173,7 +181,8 @@ struct AntigravityUsageClient: Sendable {
                 "User-Agent": userAgent,
             ],
             body: payload,
-            timeout: 15
+            timeout: 15,
+            allowsRedirects: allowsRedirects
         )
     }
 
