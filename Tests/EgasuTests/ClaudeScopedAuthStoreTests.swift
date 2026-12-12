@@ -240,6 +240,93 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
         XCTAssertEqual(http.requests.map(\.url.path), ["/api/oauth/profile", "/api/oauth/usage"])
     }
 
+    @MainActor
+    func testRotatedLoginDuringHistoryScanKeepsTheSameAccountBinding() async {
+        for identity in [claudeUsageTestIdentity(), #"{"oauthAccount":{"accountUuid":"account-a"}}"#] {
+            let snapshot = await replacingLoginDuringHistoryScan(identity: identity)
+            XCTAssertNotNil(snapshot.liveQuotaObservedAt)
+            XCTAssertEqual(
+                snapshot.liveQuotaAccountKey,
+                UsageTimerObservation.accountKey(family: "claude", identity: "account-a|test-org")
+            )
+            XCTAssertFalse(snapshot.invalidatesQuotaIdentity)
+            XCTAssertNil(snapshot.refreshFailure)
+        }
+    }
+
+    @MainActor
+    func testChangedAccountOrLogoutDuringHistoryScanDropsPreviousResetCreditsAndBinding() async {
+        for identity in [claudeUsageTestIdentity("account-b"), #"{"oauthAccount":{"accountUuid":"account-b"}}"#, nil] {
+            let snapshot = await replacingLoginDuringHistoryScan(identity: identity)
+            XCTAssertNotNil(snapshot.liveQuotaObservedAt)
+            XCTAssertNil(snapshot.liveQuotaAccountKey)
+            XCTAssertTrue(snapshot.invalidatesQuotaIdentity)
+            XCTAssertNil(snapshot.claudeResetCredits)
+            XCTAssertNil(snapshot.line(label: "Rate Limit Resets"))
+            XCTAssertNil(snapshot.refreshFailure)
+        }
+    }
+
+    @MainActor
+    func testUnreadableLoginDuringHistoryScanPreservesPreviousReminderBinding() async {
+        let snapshot = await replacingLoginDuringHistoryScan(identity: claudeUsageTestIdentity(), unreadable: true)
+        XCTAssertEqual(
+            snapshot.liveQuotaAccountKey,
+            UsageTimerObservation.accountKey(family: "claude", identity: "account-a|test-org")
+        )
+        XCTAssertFalse(snapshot.invalidatesQuotaIdentity)
+        XCTAssertNil(snapshot.claudeResetCredits)
+        XCTAssertNil(snapshot.refreshFailure)
+    }
+
+    @MainActor
+    private func replacingLoginDuringHistoryScan(identity: String?, unreadable: Bool = false) async -> ProviderSnapshot
+    {
+        let path = "~/.claude/.credentials.json"
+        let identityPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json").path
+        let files = FakeFiles([
+            path: #"{"claudeAiOauth":{"accessToken":"original","expiresAt":4102444800000,"scopes":["user:profile"]}}"#,
+            identityPath: claudeUsageTestIdentity(),
+        ])
+        let auth = ClaudeAuthStore(
+            environment: FakeEnvironment([:]),
+            files: files,
+            keychain: ServiceKeychain(),
+            allowsDesktopFallback: false
+        )
+        let response = HTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data(
+                #"""
+                {"five_hour":{"utilization":25},"cedar_ember":{"eligible":true,"grants":[
+                  {"type":"full","paused":false,"resets_left":2,"ends_at":"2099-01-01T00:00:00Z"}
+                ]}}
+                """#.utf8
+            )
+        )
+        let provider = ClaudeProvider(
+            authStore: auth,
+            usageClient: ClaudeUsageClient(httpClient: FakeHTTPClient(response: response)),
+            usageStateStore: isolatedClaudeUsageStore(),
+            logUsageScanner: ClaudeLogFixture.scanner(home: nil),
+            includeSharedUsage: false,
+            pricing: {
+                if unreadable {
+                    files.unreadablePaths.insert(path)
+                } else {
+                    files.files[path] = identity.map { _ in
+                        #"{"claudeAiOauth":{"accessToken":"new","refreshToken":"renew","scopes":["user:profile"]}}"#
+                    }
+                    files.files[identityPath] = identity
+                }
+                return .empty
+            }
+        )
+
+        return await provider.refresh()
+    }
+
     func testScopedStoreNeverInheritsTheAmbientEnvironmentToken() {
         let store = ClaudeAuthStore(
             environment: FakeEnvironment(["CLAUDE_CODE_OAUTH_TOKEN": "ambient-token"]),

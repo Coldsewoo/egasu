@@ -51,7 +51,7 @@ final class TokenRotationShutdownGuardTests: XCTestCase {
             "/tmp/claude/.credentials.json": credential,
         ])
         let httpClient = RoutingHTTPClient { request in
-            if request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if request.url.path == "/api/oauth/usage" {
                 return HTTPResponse(statusCode: 401, headers: [:], body: Data())
             }
             XCTFail("종료 대기 중에는 refresh 요청을 보내지 않음")

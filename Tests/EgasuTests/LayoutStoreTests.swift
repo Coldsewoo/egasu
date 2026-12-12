@@ -473,8 +473,8 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(
             store.orderedSupportedMetrics(for: "claude").map(\.id),
             [
-                "claude.session", "claude.weekly", "claude.fable", "claude.trend", "claude.extra",
-                "claude.sonnet", "claude.today", "claude.yesterday", "claude.last30",
+                "claude.session", "claude.weekly", "claude.fable", "claude.rateLimitResets", "claude.trend",
+                "claude.extra", "claude.sonnet", "claude.today", "claude.yesterday", "claude.last30",
             ]
         )
         XCTAssertEqual(

@@ -155,6 +155,22 @@ final class ClaudeDesktopAuthStoreTests: XCTestCase {
         }
     }
 
+    func testDesktopLogoutRequiresConfirmedTokenCacheRemoval() throws {
+        let fixture = try makeFixture(
+            activeOrganization: organization,
+            v2: [cacheKey(organization: organization): tokenEntry("token", expiresIn: 3_600)]
+        )
+        let path = home.appendingPathComponent("Library/Application Support/Claude/config.json").path
+        XCTAssertTrue(try fixture.store.hasTokenCache())
+        fixture.files.unreadablePaths.insert(path)
+        XCTAssertThrowsError(try fixture.store.hasTokenCache())
+        fixture.files.unreadablePaths.remove(path)
+        fixture.files.files[path] = #"{"oauth:tokenCacheV2":12}"#
+        XCTAssertThrowsError(try fixture.store.hasTokenCache())
+        fixture.files.files[path] = "{}"
+        XCTAssertFalse(try fixture.store.hasTokenCache())
+    }
+
     func testScopedDesktopCacheRespectsCredentialScopeAndFallbackGate() throws {
         let account = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
         let cases: [(ClaudeCredentialScope, Bool)] = [
@@ -379,7 +395,7 @@ final class ClaudeDesktopAuthStoreTests: XCTestCase {
             v2: [cacheKey(organization: organization): tokenEntry("desktop-token", expiresIn: 3_600)]
         )
         let httpClient = RoutingHTTPClient { request in
-            XCTAssertTrue(request.url.absoluteString.hasSuffix("/api/oauth/usage"))
+            XCTAssertTrue(request.url.path.hasSuffix("/api/oauth/usage"))
             return HTTPResponse(statusCode: 401, headers: [:], body: Data())
         }
         let now = now

@@ -112,7 +112,7 @@ final class ClaudePersistentCooldownTests: XCTestCase {
         files.files["/tmp/claude/.credentials.json"] =
             #"{"claudeAiOauth":{"accessToken":"old","refreshToken":"refresh","expiresAt":1,"scopes":["user:profile"]}}"#
         let http = RoutingHTTPClient { request in
-            if !request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if !request.url.path.hasSuffix("/api/oauth/usage") {
                 tokenStarted.fulfill()
                 await gate.wait()
                 return HTTPResponse(
@@ -331,7 +331,7 @@ final class ClaudePersistentCooldownTests: XCTestCase {
         files.files["/tmp/claude/.credentials.json"] =
             #"{"claudeAiOauth":{"accessToken":"old","refreshToken":"refresh","expiresAt":4102444800000,"scopes":["user:profile"]}}"#
         let http = RoutingHTTPClient { request in
-            if !request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if !request.url.path.hasSuffix("/api/oauth/usage") {
                 return HTTPResponse(
                     statusCode: 200,
                     headers: [:],
@@ -373,7 +373,7 @@ final class ClaudePersistentCooldownTests: XCTestCase {
         validFiles.files["/tmp/claude/.credentials.json"] =
             #"{"claudeAiOauth":{"accessToken":"shared-access","refreshToken":"valid-refresh","expiresAt":1,"scopes":["user:profile"]}}"#
         let http = RoutingHTTPClient { request in
-            if !request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if !request.url.path.hasSuffix("/api/oauth/usage") {
                 let parameters = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(request.body))
                 if parameters["refresh_token"] == "revoked-refresh" {
                     started.fulfill()

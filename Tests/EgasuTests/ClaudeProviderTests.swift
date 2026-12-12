@@ -487,7 +487,9 @@ final class ClaudeProviderTests: XCTestCase {
             ]
         )
         XCTAssertTrue(
-            httpClient.requests.contains { $0.url.absoluteString == "https://api.anthropic.com/api/oauth/usage" }
+            httpClient.requests.contains {
+                $0.url.absoluteString == "https://api.anthropic.com/api/oauth/usage?cedar_ember=1"
+            }
         )
     }
 
@@ -535,7 +537,7 @@ final class ClaudeProviderTests: XCTestCase {
         XCTAssertNil(badge(snapshot.lines, "Error"))
         XCTAssertNil(snapshot.line(label: "Session"))
         // scope gate의 핵심: usage endpoint 미호출
-        XCTAssertFalse(httpClient.requests.contains { $0.url.absoluteString.hasSuffix("/api/oauth/usage") })
+        XCTAssertFalse(httpClient.requests.contains { $0.url.path.hasSuffix("/api/oauth/usage") })
         // 로컬 spend 타일은 영향 없이 로드
         XCTAssertNotNil(values(snapshot.lines, "Today"))
         XCTAssertEqual(snapshot.plan, "Max")
@@ -584,7 +586,7 @@ final class ClaudeProviderTests: XCTestCase {
             "/tmp/claude/.credentials.json": credential,
         ])
         let httpClient = RoutingHTTPClient { request in
-            if request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if request.url.path.hasSuffix("/api/oauth/usage") {
                 let authorization = request.headers["Authorization"] ?? ""
                 guard authorization.contains("fresh-token") else {
                     return HTTPResponse(statusCode: 401, headers: [:], body: Data())
@@ -617,7 +619,7 @@ final class ClaudeProviderTests: XCTestCase {
         let snapshot = await provider.refresh()
 
         XCTAssertNotNil(snapshot.lines.first(where: { $0.label == "Session" }))
-        let usageCalls = httpClient.requests.filter { $0.url.absoluteString.hasSuffix("/api/oauth/usage") }
+        let usageCalls = httpClient.requests.filter { $0.url.path.hasSuffix("/api/oauth/usage") }
         XCTAssertEqual(usageCalls.count, 2)
         let saved = files.files["/tmp/claude/.credentials.json"] ?? ""
         XCTAssertTrue(saved.contains("fresh-token"))
@@ -645,7 +647,7 @@ final class ClaudeProviderTests: XCTestCase {
             #"{"claudeAiOauth":{"accessToken":"stale-access","refreshToken":"stale-refresh","expiresAt":4102444800000,"subscriptionType":"max","scopes":["user:profile"]}}"#
 
         let httpClient = RoutingHTTPClient { request in
-            if request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if request.url.path.hasSuffix("/api/oauth/usage") {
                 let authorization = request.headers["Authorization"] ?? ""
                 guard authorization.contains("fresh-access") else {
                     return HTTPResponse(statusCode: 401, headers: [:], body: Data())
@@ -707,7 +709,7 @@ final class ClaudeProviderTests: XCTestCase {
             now: { now }
         )
         let httpClient = RoutingHTTPClient { request in
-            if request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if request.url.path.hasSuffix("/api/oauth/usage") {
                 return HTTPResponse(statusCode: 401, headers: [:], body: Data())
             }
             return HTTPResponse(statusCode: 400, headers: [:], body: Data(#"{"error":"invalid_grant"}"#.utf8))
@@ -800,7 +802,7 @@ final class ClaudeProviderTests: XCTestCase {
         let clock = TestClock(t0)
         let usageCalls = CallCounter()
         let httpClient = RoutingHTTPClient { request in
-            guard request.url.absoluteString.hasSuffix("/api/oauth/usage") else {
+            guard request.url.path.hasSuffix("/api/oauth/usage") else {
                 return HTTPResponse(statusCode: 200, headers: [:], body: Data())
             }
             if usageCalls.next() != 2 {
@@ -850,13 +852,13 @@ final class ClaudeProviderTests: XCTestCase {
         XCTAssertEqual(Self.progress(third.lines, "Session")?.used, 25)
         XCTAssertNil(third.liveQuotaObservedAt)
         XCTAssertEqual(third.warning?.hasPrefix("Usage updates are rate limited by Anthropic"), true)
-        XCTAssertEqual(httpClient.requests.filter { $0.url.absoluteString.hasSuffix("/api/oauth/usage") }.count, 2)
+        XCTAssertEqual(httpClient.requests.filter { $0.url.path.hasSuffix("/api/oauth/usage") }.count, 2)
         clock.set(t0.addingTimeInterval(901))
         let recovered = await provider.refresh()
         XCTAssertEqual(recovered.liveQuotaObservedAt, t0.addingTimeInterval(901))
         XCTAssertNil(recovered.warning)
         XCTAssertEqual(Self.progress(recovered.lines, "Session")?.used, 25)
-        XCTAssertEqual(httpClient.requests.filter { $0.url.absoluteString.hasSuffix("/api/oauth/usage") }.count, 3)
+        XCTAssertEqual(httpClient.requests.filter { $0.url.path.hasSuffix("/api/oauth/usage") }.count, 3)
     }
 
     func testRefreshSurfacesRequestFailureForNonOAuthRefreshErrorBody() async {
@@ -868,7 +870,7 @@ final class ClaudeProviderTests: XCTestCase {
                 #"{"claudeAiOauth":{"accessToken":"stale-token","refreshToken":"refresh-1","expiresAt":4102444800000,"subscriptionType":"pro","scopes":["user:profile"]}}"#,
         ])
         let httpClient = RoutingHTTPClient { request in
-            if request.url.absoluteString.hasSuffix("/api/oauth/usage") {
+            if request.url.path.hasSuffix("/api/oauth/usage") {
                 return HTTPResponse(statusCode: 401, headers: [:], body: Data())
             }
             return HTTPResponse(statusCode: 400, headers: [:], body: Data("<html>Bad Gateway</html>".utf8))
