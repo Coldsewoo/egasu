@@ -70,6 +70,23 @@ final class AntigravityBankedResetParserTests: XCTestCase {
         XCTAssertEqual(expiries, [try XCTUnwrap(resets.first?.expiresAt)])
     }
 
+    func testInventoryValidatesTheFinalTotalRegardlessOfOrder() throws {
+        func body(_ counts: [Int]) -> Data {
+            let items = counts.enumerated().map { id, count in
+                #"{"resetId":"\#(id)","remainingCount":"\#(count)"}"#
+            }
+            return Data(#"{"bankedResets":[\#(items.joined(separator: ","))]}"#.utf8)
+        }
+        let large = 1 << 53
+        for complete in [false, true] {
+            for counts in [[large, 1, 1], [1, 1, large]] {
+                let result = AntigravityBankedResetParser.parse(body(counts), requireCompleteInventory: complete)
+                XCTAssertEqual(result?.map(\.availableCount), counts)
+            }
+            XCTAssertNil(AntigravityBankedResetParser.parse(body([large, 1]), requireCompleteInventory: complete))
+        }
+    }
+
     func testIneligibleReasonsAcceptFullShortAndUnknownNames() {
         typealias Parser = AntigravityBankedResetParser
         XCTAssertEqual(
@@ -558,6 +575,17 @@ final class AntigravityBankedResetPipelineTests: XCTestCase {
         )
         XCTAssertEqual(data.resetCreditCount, 2)
         XCTAssertEqual(data.rowDetail(reportsModels: false), .resets)
+
+        let state = try XCTUnwrap(data.antigravityBankedResets)
+        var remaining = try XCTUnwrap(state.resets.first)
+        remaining.remainingCount = 1
+        store.updateBankedResets(origin: state.origin, resets: [remaining])
+        XCTAssertEqual(store.data(for: descriptor).resetCreditCount, 1)
+        store.updateBankedResets(origin: .languageServer(.cli), resets: nil)
+        XCTAssertEqual(store.localSnapshots["antigravity"]?.antigravityBankedResets?.availableCount, 1)
+        store.updateBankedResets(origin: state.origin, resets: nil)
+        XCTAssertNil(store.data(for: descriptor).antigravityBankedResets)
+        XCTAssertNil(store.localSnapshots["antigravity"]?.line(label: AntigravityBankedResetParser.metricLabel))
 
         let summaryRequests = { http.requests.filter { $0.url.path == AntigravityUsageClient.quotaSummaryPath }.count }
         let before = summaryRequests()

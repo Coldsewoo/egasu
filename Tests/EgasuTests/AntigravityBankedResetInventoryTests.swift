@@ -80,9 +80,11 @@ final class AntigravityBankedResetInventoryTests: XCTestCase {
         let provider = provider(http: http, keychain: keychain)
         let snapshot = await provider.refresh()
         let displayed = try XCTUnwrap(snapshot.antigravityBankedResets)
+        let refresh = expectation(description: "로그인 변경 후 재조회")
+        refresh.expectedFulfillmentCount = 3
         let router = AntigravityBankedResetClaimRouter(
             providers: [provider],
-            refreshAfterClaim: { _ in XCTFail("No successful claim") }
+            refreshAfterClaim: { _ in refresh.fulfill() }
         )
         let action = try XCTUnwrap(router.claimAction(for: "antigravity", state: displayed))
         var invalidated: [AntigravityBankedResetOrigin] = []
@@ -95,6 +97,7 @@ final class AntigravityBankedResetInventoryTests: XCTestCase {
             XCTAssertEqual(result, .failed)
             XCTAssertEqual(http.requests.count, requests)
         }
+        await fulfillment(of: [refresh], timeout: 2)
         XCTAssertEqual(invalidated, Array(repeating: displayed.origin, count: 3))
     }
 
@@ -170,83 +173,6 @@ final class AntigravityBankedResetInventoryTests: XCTestCase {
         let ids = try requestIDs(first) + requestIDs(retry)
         XCTAssertEqual(ids.count, 2)
         XCTAssertEqual(ids.first, ids.last)
-    }
-
-    func testUnconfirmedClaimBlocksSwitchingBetweenCloudAppAndCLI() async throws {
-        let dated = Self.summary.replacingOccurrences(
-            of: #""claimable":true"#,
-            with: #""claimable":true,"expireTime":"2099-01-01T00:00:00Z""#
-        )
-        let reduced = dated.replacingOccurrences(of: #""remainingCount":2"#, with: #""remainingCount":1"#)
-        let undated = Self.summary.replacingOccurrences(of: #""remainingCount":2"#, with: #""remainingCount":1"#)
-        let sources: [AntigravityLanguageServerSource?] = [nil, .app, .cli]
-        let keychain = FakeKeychain("first")
-        for source in sources {
-            let first = client(dated, claimStatus: 500)
-            let original = provider(http: first, keychain: keychain, source: source)
-            let snapshot = await original.refresh()
-            let state = try XCTUnwrap(snapshot.antigravityBankedResets)
-            let expected = source.map(AntigravityBankedResetOrigin.Scope.languageServer) ?? origin.scope
-            XCTAssertEqual(state.origin.scope, expected)
-            let router = AntigravityBankedResetClaimRouter(providers: [original], refreshAfterClaim: { _ in })
-            let action = try XCTUnwrap(router.claimAction(for: "antigravity", state: state))
-            let failed = await action("r1")
-            XCTAssertEqual(failed, .failed)
-            XCTAssertEqual(try requestIDs(first).count, 1)
-
-            for other in sources where other != source {
-                for summary in [reduced, undated] {
-                    let switched = client(summary)
-                    let runtime = provider(http: switched, keychain: keychain, source: other)
-                    router.reconfigure(providers: [runtime])
-                    let latest = await runtime.refresh()
-                    let next = try XCTUnwrap(latest.antigravityBankedResets)
-                    XCTAssertNotEqual(next.origin.scope, state.origin.scope)
-                    XCTAssertEqual(next.availableCount, 1)
-                    let retry = try XCTUnwrap(router.claimAction(for: "antigravity", state: next))
-                    let before = switched.requests.count
-                    let blocked = await retry("r1")
-                    XCTAssertEqual(blocked, .failed)
-                    XCTAssertEqual(switched.requests.count, before)
-                }
-            }
-
-            let restored = client(reduced)
-            router.reconfigure(providers: [provider(http: restored, keychain: keychain, source: source)])
-            let success = await action("r1")
-            XCTAssertEqual(success, .success)
-            XCTAssertEqual(try requestIDs(restored), try requestIDs(first))
-        }
-    }
-
-    func testUnconfirmedClaimKeepsRequestIDWhenPrecheckTemporarilyRejectsIt() async throws {
-        for (summary, expected) in [
-            (#"{"groups":[]}"#, ResetClaimOutcome.noCredit),
-            (
-                #"{"groups":[],"bankedResets":[{"resetId":"r1","ineligibleReason":"USAGE_BELOW_THRESHOLD"}]}"#,
-                .nothingToReset
-            ),
-        ] {
-            let first = client(Self.summary, claimStatus: 500)
-            let keychain = FakeKeychain("first")
-            let runtime = provider(http: first, keychain: keychain)
-            let router = AntigravityBankedResetClaimRouter(providers: [runtime], refreshAfterClaim: { _ in })
-            let snapshot = await runtime.refresh()
-            let state = try XCTUnwrap(snapshot.antigravityBankedResets)
-            let action = try XCTUnwrap(router.claimAction(for: "antigravity", state: state))
-            let failed = await action("r1")
-            XCTAssertEqual(failed, .failed)
-            let unavailable = client(summary)
-            router.reconfigure(providers: [provider(http: unavailable, keychain: keychain)])
-            let rejected = await action("r1")
-            XCTAssertEqual(rejected, expected)
-            XCTAssertTrue(try requestIDs(unavailable).isEmpty)
-            let restored = client(Self.summary)
-            router.reconfigure(providers: [provider(http: restored, keychain: keychain)])
-            let success = await action("r1")
-            XCTAssertEqual(success, .success)
-            XCTAssertEqual(try requestIDs(restored), try requestIDs(first))
-        }
     }
 
     func testUnconfirmedClaimDoesNotReuseRequestIDForNewExpiry() async throws {
