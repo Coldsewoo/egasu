@@ -211,6 +211,22 @@ struct ClaudeAuthStore: Sendable {
         return load.generation
     }
 
+    /// 로그인 후보가 없어도 읽기 오류나 잠긴 Keychain은 로그아웃으로 판정하지 않음.
+    func loginWasRemoved(_ source: ClaudeCredentialState.Source) throws -> Bool {
+        switch source {
+        case .file:
+            return try files.readTextIfPresent(credentialsPath()) == nil
+        case .keychainCurrentUser(let service), .keychainLegacy(let service):
+            return keychain.genericPasswordExists(service: service) == false
+        case .accountSnapshot:
+            return !hasCredentialFootprint()
+        case .desktop:
+            return try !desktop.hasTokenCache()
+        case .environment:
+            return false
+        }
+    }
+
     final class ManagedRotation: Sendable {
         private let sharedLock: SingleInstanceLock.Token?
 

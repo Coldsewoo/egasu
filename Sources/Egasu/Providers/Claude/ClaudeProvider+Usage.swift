@@ -249,14 +249,18 @@ extension ClaudeProvider {
         _ state: ClaudeCredentialState,
         expected: ClaudeCredentialGeneration
     ) async throws {
+        let current = try await currentUsageCredentials(state)
+        guard current == expected else { throw ClaudeAuthError.credentialsChanged }
+    }
+
+    func currentUsageCredentials(_ state: ClaudeCredentialState) async throws -> ClaudeCredentialGeneration {
         let allowInteraction = ProviderRefreshContext.isManual
-        let current = try await loadOffMainActor { [authStore] in
+        return try await loadOffMainActor { [authStore] in
             try authStore.credentialGeneration(
                 forceDesktopFallback: state.source == .desktop,
                 allowAccountInteraction: allowInteraction
             )
         }
-        guard current == expected else { throw ClaudeAuthError.credentialsChanged }
     }
 
     private func rateLimitedUsage(

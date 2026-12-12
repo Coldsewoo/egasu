@@ -61,6 +61,20 @@ final class ClaudeProvider: ProviderRuntime {
             .percent(id: "\(provider.id).fable", provider: provider, title: "Fable")
                 .supportingSoftLimit(.weekly)
                 .exportingLimit("fable", unit: "percent"),
+            .values(
+                id: "\(provider.id).rateLimitResets",
+                provider: provider,
+                title: "Rate Limit Resets",
+                metricLabel: "Rate Limit Resets",
+                traySuffix: "resets",
+                showsResetExpiries: true
+            )
+            .exportingLimit(
+                "rateLimitResets",
+                kind: .balance,
+                unit: "resets",
+                source: .value(kind: .count, label: "available")
+            ),
             .usageTrend(provider: provider)
                 .exportingHistory(
                     scope: .machineLocal,
@@ -360,6 +374,45 @@ final class ClaudeProvider: ProviderRuntime {
             }
         }
 
+        // 이력 수집 중 교체된 로그인에는 이전 초기화권을 연결하지 않음.
+        var identityChanged = false
+        if mapped.liveQuotaObservedAt != nil {
+            do {
+                let current = try await currentUsageCredentials(state)
+                if current != credentialGeneration {
+                    mapped.claudeResetCredits = nil
+                    // 같은 계정의 토큰 회전이나 일시적 판독 실패로 기존 예약을 취소하지 않음.
+                    if current.candidates.isEmpty {
+                        identityChanged = try await loadOffMainActor { [authStore, source = state.source] in
+                            try authStore.loginWasRemoved(source)
+                        }
+                    } else if let identity = current.candidates.first?.accountIdentityKey {
+                        if identity.contains("|") {
+                            identityChanged =
+                                UsageTimerObservation.accountKey(family: "claude", identity: identity)
+                                != mapped.liveQuotaAccountKey
+                        } else if let previous = credentialGeneration.candidates.first?.accountIdentityKey {
+                            identityChanged = identity != previous.prefix { $0 != "|" }
+                        }
+                    }
+                }
+            } catch {
+                mapped.claudeResetCredits = nil
+                AppLog.warn(LogTag.auth("claude"), "could not verify sign-in for reset credits")
+            }
+        }
+
+        // 재시도용 마지막 정상 한도에 보유량이 남지 않도록 저장이 끝난 뒤 실측 행 추가.
+        let credits = mapped.liveQuotaObservedAt == nil ? nil : mapped.claudeResetCredits
+        if let credits, !credits.isEmpty {
+            mapped.lines.append(
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: Double(credits.count), kind: .count, label: "available")],
+                    expiriesAt: credits.compactMap(\.expiresAt).sorted()
+                )
+            )
+        }
         MetricLine.appendNoDataIfNeeded(&mapped.lines)
         var snapshot = ProviderSnapshot.make(
             provider: provider,
@@ -378,6 +431,8 @@ final class ClaudeProvider: ProviderRuntime {
             usageRetryAfter: mapped.retryAfter
         )
         snapshot.legacyClaudeSwitchIdentity = mapped.legacySwitchIdentity
+        if identityChanged { snapshot.invalidateQuotaIdentity() }
+        snapshot.claudeResetCredits = credits
         return snapshot
     }
 

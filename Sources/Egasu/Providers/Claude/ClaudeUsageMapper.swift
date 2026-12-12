@@ -10,6 +10,8 @@ struct ClaudeMappedUsage: Equatable, Sendable, Codable {
     var liveQuotaObservedAt: Date?
     /// 이번 HTTP 응답의 계정. 디스크에 보관한 last-good 사용량에서는 제외.
     var liveQuotaAccountKey: String?
+    /// 실측 응답에서만 확인한 초기화권. 미확인은 nil, 보유량 0개는 빈 배열.
+    var claudeResetCredits: [ClaudeResetCredit]?
     var legacySwitchIdentity: LegacyClaudeRecommendationIdentity?
     var quotaObservedAt: Date?
     var retryAfter: Date?
@@ -63,7 +65,8 @@ enum ClaudeUsageMapper {
             lines: lines,
             warning: warning,
             warningPresentation: warning.map { .init($0) },
-            hasIncompleteWeeklyQuota: incomplete ? true : nil
+            hasIncompleteWeeklyQuota: incomplete ? true : nil,
+            claudeResetCredits: ClaudeResetCredit.parse(body["cedar_ember"], now: now)
         )
     }
 

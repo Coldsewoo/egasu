@@ -87,22 +87,35 @@ struct ClaudeUsageClient: Sendable {
     }
 
     func fetchUsage(accessToken: String, config: ClaudeOAuthConfig) async throws -> HTTPResponse {
-        try await httpClient.send(
-            HTTPRequest(
-                method: "GET",
-                url: config.usageURL,
-                headers: [
-                    "Authorization": "Bearer \(accessToken.trimmingCharacters(in: .whitespacesAndNewlines))",
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                    "anthropic-beta": "oauth-2025-04-20",
-                    "User-Agent": "claude-code/2.1.69",
-                ],
-                timeout: 10,
-                logEndpoint: "claude.usage",
-                allowsRedirects: false
-            )
+        let request = HTTPRequest(
+            method: "GET",
+            url: config.usageURL,
+            headers: [
+                "Authorization": "Bearer \(accessToken.trimmingCharacters(in: .whitespacesAndNewlines))",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "anthropic-beta": "oauth-2025-04-20",
+                "User-Agent": "claude-code/2.1.69",
+            ],
+            timeout: 10,
+            logEndpoint: "claude.usage",
+            allowsRedirects: false
         )
+        // 계정별 재시도 키는 기본 URL로 유지하고 실제 요청에만 초기화권 조회 옵션 추가.
+        if config.usageURL.absoluteString == "https://api.anthropic.com/api/oauth/usage" {
+            var extended = request
+            extended.url.append(queryItems: [URLQueryItem(name: "cedar_ember", value: "1")])
+            extended.headers["Cache-Control"] = "no-cache, no-store"
+            let response = try await httpClient.send(extended)
+            // 프로필 권한 오류는 기본 조회로도 해결되지 않으므로 기존 인증 경로에 전달.
+            if response.statusCode == 403, response.body.range(of: Data("user:profile".utf8)) != nil {
+                return response
+            }
+            guard response.statusCode == 400 || response.statusCode == 403 else { return response }
+            try Task.checkCancellation()
+            AppLog.info(LogTag.plugin("claude"), "usage option rejected; retrying the standard usage request")
+        }
+        return try await httpClient.send(request)
     }
 
     func fetchProfile(

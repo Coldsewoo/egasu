@@ -32,10 +32,10 @@ struct WidgetData: Hashable {
     /// quota가 아닌 공개 reset forecast meter — Used/Left·pace·quota 알림 의미에서 분리.
     var forecast: Forecast?
     var resetsAt: Date?
-    /// row hover tooltip에 표시할 미래 expiry 시각들 (Codex reset credit — 가용 credit당 1개). 다른 row는 빈 배열.
+    /// 만료 시각 목록. Antigravity 대량 응답은 항목별로 한 번만 저장.
     /// raw `Date` 유지 — tooltip이 live format하며 전역 relative/absolute mode 준수 (`expiryTooltip`).
     var expiriesAt: [Date] = []
-    /// Codex rate-limit-reset-credits row 표시 descriptor opt-in.
+    /// 초기화권 행의 상세 표시 여부.
     /// 설정 시 값 column hover로 resets popover 표시 — `expiriesAt`이 빈 "0 available"에서도 접근 유지.
     var showsResetExpiries: Bool = false
     /// 기간 내 가격 미확정 모델 메타데이터 — 토큰은 유지하고 불완전한 비용만 생략.
@@ -73,9 +73,10 @@ struct WidgetData: Hashable {
     var isChart: Bool = false
     var chartPoints: [MetricChartPoint] = []
     var chartNote: String?
-    /// 이 row 데이터의 출처 provider(카드) — `WidgetDataStore.data(for:)`가 stamp, per-card action의 key.
+    /// 행의 출처 카드 ID — 표시 문구와 계정별 초기화권 사용 요청에 사용.
     /// direct fixture(preview, share render)에서는 nil — 해당 action 비활성.
     var providerID: String?
+    var claudeResetCredits: [ClaudeResetCredit]?
     var codexResetClaimBinding: CodexResetClaimBinding?
     var antigravityBankedResets: AntigravityBankedResetState?
 
@@ -322,6 +323,9 @@ struct WidgetData: Hashable {
             // 단일 값: 단독 dollar는 widget trailing word, 그 외는 자체 unit label — 복수 값은 " · "로 결합.
             if selected.count == 1 {
                 let value = selected[0]
+                if showsHeldResetCount {
+                    return L10n.metrics("%@ held", MetricFormatter.number(value.number, kind: .count, style: .row))
+                }
                 if value.kind == .dollars, let word = unboundedValueWord {
                     return MetricFormatter.usageValue(
                         MetricFormatter.number(value.number, kind: .dollars, style: .row),
@@ -341,7 +345,6 @@ struct WidgetData: Hashable {
     }
 
     /// reset-credit expiry의 색 band — 평시 blue, 1주 미만 amber, 48시간 미만 red.
-    /// 지난 expiry는 다음 refresh에서 목록에서 빠질 때까지 critical 유지.
     static let expiryWarningWindow: TimeInterval = 7 * 24 * 60 * 60
     static let expiryCriticalWindow: TimeInterval = 48 * 60 * 60
 
@@ -359,7 +362,13 @@ struct WidgetData: Hashable {
         return Self.expirySeverity(secondsRemaining: soonest.timeIntervalSince(now))
     }
 
-    /// `showsResetExpiries` row의 가용 reset-credit 수 ("N available" 수치).
+    /// Claude와 Antigravity의 보유량에는 지금 사용할 수 없는 초기화권도 포함.
+    var showsHeldResetCount: Bool {
+        guard showsResetExpiries, let providerID else { return false }
+        return ProviderAccountID.family(of: providerID) == "claude" || providerID == "antigravity"
+    }
+
+    /// 초기화권 행의 수량.
     /// "credit 없음"(빈 상태)과 "expiry 목록만 없는 credit"(usage-body fallback — `expiriesAt` 빈 채 count만 존재) 구분용.
     var resetCreditCount: Int {
         Int((selectedValues.first?.number ?? 0).rounded(.down))
@@ -610,9 +619,32 @@ extension WidgetData {
         return MetricFormatter.usageValue((valuePrefix ?? "") + format(opposite), word: word)
     }
 
-    /// forecast의 의미상 deadline을 transport/cache freshness보다 우선 적용.
+    /// 캐시를 다시 읽거나 화면을 열어 둔 동안에도 만료 시각과 예측 기한 적용.
     func presented(at date: Date = Date()) -> WidgetData {
         var copy = self
+        if showsResetExpiries, expiriesAt.contains(where: { $0 <= date }) {
+            copy.expiriesAt = expiriesAt.filter { $0 > date }
+            let count: Int
+            if let banked = antigravityBankedResets {
+                let active = banked.resets.filter { !$0.isExpired(at: date) }
+                let state = AntigravityBankedResetState(resets: active, origin: banked.origin)
+                copy.antigravityBankedResets = state
+                count = state.availableCount
+            } else if let credits = claudeResetCredits {
+                let active = credits.filter { ($0.expiresAt ?? .distantFuture) > date }
+                copy.claudeResetCredits = active
+                count = active.count
+            } else if providerID == "antigravity", resetCreditCount > AntigravityBankedResetParser.expandedExpiryLimit {
+                // 대량 응답의 캐시에는 항목별 수량이 없어 첫 만료 이후 잔량을 계산할 수 없음.
+                copy.hasData = false
+                copy.values = []
+                copy.expiriesAt = []
+                return copy
+            } else {
+                count = max(0, resetCreditCount - (expiriesAt.count - copy.expiriesAt.count))
+            }
+            if !copy.values.isEmpty { copy.values[0].number = Double(count) }
+        }
         if let softLimitReadingExpiresAt, date >= softLimitReadingExpiresAt {
             copy.softLimitReadingExpiresAt = nil
         }
