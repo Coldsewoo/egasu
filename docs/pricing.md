@@ -160,6 +160,7 @@ Kiro도 모델 가격 엔진 대신 로컬 턴별 크레딧에 공식 추가 크
 |---|---:|---:|---:|---:|---|
 | Claude Fable 5.2 | 8 | 10(5분) | 0.20 | 40 | [Anthropic 가격](https://platform.claude.com/docs/en/about-claude/pricing) |
 | Claude Mythos 5.2 | 8 | 10(5분) | 0.20 | 40 | 같은 공식 표 |
+| GPT-6.3 Astra | 8 | 10(30분) | 0.40 | 40 | [OpenAI 모델별 요금](https://developers.openai.com/api/docs/models/gpt-6.3-astra) |
 | GPT-6.2 Astra | 8 | 10(30분) | 0.40 | 40 | [OpenAI 가격표](https://developers.openai.com/api/docs/pricing) |
 | GPT-6.2 Sol | 2 | 2.50(30분) | 0.10 | 10 | 같은 공식 표 |
 | GPT-5.6 Sol | 5 | 6.25(30분) | 0.50 | 30 | [OpenAI 공개 정가](https://openai.com/index/previewing-gpt-5-6-sol/) |
@@ -167,6 +168,7 @@ Kiro도 모델 가격 엔진 대신 로컬 턴별 크레딧에 공식 추가 크
 | Gemini 4 Argon | 4 | 별도 요율 없음 | 0.20 | 20 | [Google 가격](https://aistudio.google.com/docs/pricing#gemini-4-argon) |
 | Gemini 3.6·3.8 Flash | 1.5 | 별도 요율 없음 | 0.15 | 7.5 | [Google 가격](https://aistudio.google.com/docs/pricing#gemini-3.8-flash) |
 | Gemini 4 Hydrogen | 1.5 | 별도 요율 없음 | 0.075 | 7.5 | [Google 가격](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen) |
+| GLM-5.4 | 1.40 | 일반 입력 단가 | 0.26 | 4.40 | [Z.ai 가격표](https://docs.z.ai/guides/overview/pricing) |
 
 Fable·Mythos 5.2의 Fast는 일반 요율의 2배, 1시간 캐시 쓰기는 일반 입력의 2배.
 GPT-5.6 Sol의 Fast는 일반 정가의 2배이며, 272k 초과 요청에는 장문 단가 적용.
@@ -290,7 +292,7 @@ Claude 로그는 기본 모델명을 유지하면서 응답 사용량의 `usage.
 이 경로는 배율 누락을 가격 미확정으로 구분하지 않아, 기본 모델 요율이 있으면 표준 요율로 추정하는 한계 있음.
 가격표에 명시한 프롬프트 토큰 기준을 우선 적용.
 명시값이 없으면 일반 계산은 200k 초과부터 장문 요율 적용.
-GPT-5.4·GPT-5.5와 해당 Pro 모델, GPT-5.6 Sol·Terra·Luna, GPT-6 Astra·Sol·Luna·Rosalind, GPT-6.1 Sol·Terra, GPT-6.2 Astra·Sol의 Codex 요청은 기본 기준 272k 초과에서 전환.
+GPT-5.4·GPT-5.5와 해당 Pro 모델, GPT-5.6 Sol·Terra·Luna, GPT-6 Astra·Sol·Luna·Rosalind, GPT-6.1 Sol·Terra, GPT-6.2 Astra·Sol, GPT-6.3 Astra의 Codex 요청은 기본 기준 272k 초과에서 전환.
 Codex 로그와 Pi·OMP의 Codex 추정에는 같은 요청별 규칙을 사용하며, 일반 입력과 캐시 읽기·쓰기를 합친 수로 구간 판정.
 Codex native 누적 증가분은 마지막 요청 사용량과 일치할 때만 단일 요청으로 확인.
 요청 경계가 불명확한 누적량에는 장문 요율 미적용.
@@ -299,10 +301,12 @@ Codex 로그는 한 번의 집계 안에서 같은 가격 산정용 모델 이�
 토큰 수·Fast 요청 여부·장문 요금 구간은 이벤트마다 계산.
 집계가 끝나면 해석 결과를 폐기하므로, 다음 집계는 그때 확보한 가격표로 다시 결정.
 해당 Codex 장문 구간은 현재 기본 단가의 입력·캐시 2배, 출력 1.5배로 계산하므로 기본 단가 갱신도 함께 반영.
-GPT-6 Cyber, GPT-6·6.2 Astra Law, GPT-6·6.2 Astra Healthcare, GPT-6.1·6.2 Sol Healthcare의 Codex 요청은 기본 기준 272k 초과에서 입력·캐시 읽기 2배, 출력 1.5배 적용. [OpenAI 공식 요금](https://developers.openai.com/api/docs/pricing)
-명시된 장문 단가·기준은 우선 사용하며, GPT-6.2 Astra Law·Healthcare와 GPT-6.2 Sol Healthcare의 기본 30분 캐시 쓰기는 장문 구간에서 2배 적용.
+GPT-6 Cyber, GPT-6·6.2 Astra Law, GPT-6·6.2·6.3 Astra Healthcare, GPT-6.1·6.2 Sol Healthcare의 Codex 요청은 기본 기준 272k 초과에서 입력·캐시 읽기 2배, 출력 1.5배 적용. [OpenAI 공식 요금](https://developers.openai.com/api/docs/pricing)
+명시된 장문 단가·기준은 우선 사용하며, GPT-6.2 Astra Law, GPT-6.2·6.3 Astra Healthcare, GPT-6.2 Sol Healthcare의 기본 30분 캐시 쓰기는 장문 구간에서 2배 적용.
 이외 전문 모델의 장문 캐시 쓰기 단가가 없으면 해당 요청의 토큰을 유지하고 비용 생략.
 요청 경계가 없는 집계 자료에는 장문 구간을 적용하지 않으며, 제공자가 보고한 비용은 유지.
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)는 Fast에 일반 요금의 2배 적용.
+Ultrafast 미지원.
 GPT-6 Astra, GPT-6.1 Sol, GPT-6.2 Astra·Sol의 Ultrafast 비용 추정에는 일반 요금의 6배인 공개 정가 적용.
 GPT-6.2 Ultrafast의 한시 가격은 미국 태평양 시각 2027년 2월 28일까지 일반 요금의 3배. [OpenAI 모델별 요금](https://developers.openai.com/api/docs/models/gpt-6.2-astra)
 Codex의 `ultrafast-fast`처럼 두 속도를 결합한 모델 이름은 가격 미확정 처리.

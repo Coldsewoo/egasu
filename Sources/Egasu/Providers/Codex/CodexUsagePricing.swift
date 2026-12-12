@@ -3,11 +3,11 @@ import Foundation
 /// Codex·Pi 요청의 정규화 토큰에 같은 장문·캐시 할인·서비스 등급 요율 적용.
 enum CodexUsagePricing {
     private static let specializedLongContextModels: Set<String> = [
-        "gpt-6-cyber", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6.2-astra-healthcare",
+        "gpt-6-cyber", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6.3-astra-healthcare", "gpt-6.2-astra-healthcare",
         "gpt-6.2-sol-healthcare", "gpt-6-astra-healthcare", "gpt-6.1-sol-healthcare",
     ]
     private static let publishedLongContextCacheWriteModels: Set<String> = [
-        "gpt-6.2-astra-law", "gpt-6.2-astra-healthcare", "gpt-6.2-sol-healthcare",
+        "gpt-6.2-astra-law", "gpt-6.3-astra-healthcare", "gpt-6.2-astra-healthcare", "gpt-6.2-sol-healthcare",
     ]
 
     /// 한 집계에서 같은 가격 스냅샷 사용. 모델과 Ultrafast 여부별로 단가 조회 결과 재사용.
@@ -176,7 +176,7 @@ enum CodexUsagePricing {
         case "gpt-5.4", "gpt-5.4-pro", "gpt-5.5", "gpt-5.5-pro",
             "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra",
             "gpt-6-sol", "gpt-6-luna", "gpt-6-rosalind", "gpt-6.1-sol", "gpt-6.1-terra",
-            "gpt-6.2-astra", "gpt-6.2-sol":
+            "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra":
             effective.inputAbove200kPerMillion = rates.inputPerMillion * 2
             effective.outputAbove200kPerMillion = rates.outputPerMillion * 1.5
             effective.cacheWriteAbove200kPerMillion = rates.cacheWritePerMillion * 2

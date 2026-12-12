@@ -231,6 +231,31 @@ final class ModelPricingTests: XCTestCase {
         )
     }
 
+    func testBundledAstra63ContextAndFastAliases() throws {
+        let pricing = TestPricing.bundled
+        let atLimit = TokenBreakdown(input: 200_000, cacheWrite5m: 12_000, cacheRead: 60_000, output: 1_000)
+        var aboveLimit = atLimit
+        aboveLimit.input += 1
+        for (name, multiplier) in [("gpt-6.3-astra", 1.0), ("openai/gpt-6.3-astra-high-fast", 2.0)] {
+            let rates = try XCTUnwrap(pricing.resolve(model: name))
+            XCTAssertEqual(rates.costDollars(for: atLimit), 1.784 * multiplier, accuracy: 1e-9, name)
+            XCTAssertEqual(rates.costDollars(for: aboveLimit), 3.548016 * multiplier, accuracy: 1e-9, name)
+            let cost = try XCTUnwrap(CodexUsagePricing.estimate(model: name, tokens: aboveLimit, pricing: pricing))
+            XCTAssertEqual(cost, 3.548016 * multiplier, accuracy: 1e-9, name)
+        }
+        XCTAssertNil(pricing.resolve(model: "gpt-6.3-astra-ultrafast"))
+    }
+
+    func testBundledGLM54UsesOfficialCacheReadRate() throws {
+        let pricing = TestPricing.bundled
+        let rates = try XCTUnwrap(pricing.resolve(model: "glm-5.4"))
+        XCTAssertEqual(pricing.resolve(model: "zai/glm-5.4"), rates)
+        XCTAssertEqual(pricing.resolve(model: "z-ai/glm-5.4"), rates)
+        XCTAssertEqual(rates.inputPerMillion, 1.4)
+        XCTAssertEqual(rates.cacheReadPerMillion, 0.26)
+        XCTAssertEqual(rates.outputPerMillion, 4.4)
+    }
+
     func testBundledGPT56AliasResolvesAsSol() {
         let pricing = TestPricing.bundled
         XCTAssertEqual(pricing.resolve(model: "gpt-5.6"), pricing.resolve(model: "gpt-5.6-sol"))
