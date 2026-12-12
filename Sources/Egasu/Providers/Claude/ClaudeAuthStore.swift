@@ -213,11 +213,14 @@ struct ClaudeAuthStore: Sendable {
 
     /// 로그인 후보가 없어도 읽기 오류나 잠긴 Keychain은 로그아웃으로 판정하지 않음.
     func loginWasRemoved(_ source: ClaudeCredentialState.Source) throws -> Bool {
+        let text: String?
         switch source {
         case .file:
-            return try files.readTextIfPresent(credentialsPath()) == nil
-        case .keychainCurrentUser(let service), .keychainLegacy(let service):
-            return keychain.genericPasswordExists(service: service) == false
+            text = try files.readTextIfPresent(credentialsPath())
+        case .keychainCurrentUser(let service):
+            text = try keychain.readGenericPasswordForCurrentUser(service: service, allowInteraction: false)
+        case .keychainLegacy(let service):
+            text = try keychain.readGenericPassword(service: service, allowInteraction: false)
         case .accountSnapshot:
             return !hasCredentialFootprint()
         case .desktop:
@@ -225,6 +228,13 @@ struct ClaudeAuthStore: Sendable {
         case .environment:
             return false
         }
+        guard let text else { return true }
+        // 로그아웃 복구 시 같은 문서의 다른 설정은 유지될 수 있음.
+        guard let document = Self.parseCredentials(text) else {
+            AppLog.warn(LogTag.auth("claude"), "could not verify sign-out from unreadable credentials")
+            return false
+        }
+        return document.claudeAiOauth == nil
     }
 
     final class ManagedRotation: Sendable {

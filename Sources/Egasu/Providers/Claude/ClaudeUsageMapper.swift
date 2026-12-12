@@ -9,7 +9,10 @@ struct ClaudeMappedUsage: Equatable, Sendable, Codable {
     var hasIncompleteWeeklyQuota: Bool?
     var liveQuotaObservedAt: Date?
     /// 이번 HTTP 응답의 계정. 디스크에 보관한 last-good 사용량에서는 제외.
-    var liveQuotaAccountKey: String?
+    var liveQuotaIdentity: String?
+    var liveQuotaAccountKey: String? {
+        liveQuotaIdentity.map { UsageTimerObservation.accountKey(family: "claude", identity: $0) }
+    }
     /// 실측 응답에서만 확인한 초기화권. 미확인은 nil, 보유량 0개는 빈 배열.
     var claudeResetCredits: [ClaudeResetCredit]?
     var legacySwitchIdentity: LegacyClaudeRecommendationIdentity?

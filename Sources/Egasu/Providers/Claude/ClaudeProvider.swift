@@ -386,14 +386,10 @@ final class ClaudeProvider: ProviderRuntime {
                         identityChanged = try await loadOffMainActor { [authStore, source = state.source] in
                             try authStore.loginWasRemoved(source)
                         }
-                    } else if let identity = current.candidates.first?.accountIdentityKey {
-                        if identity.contains("|") {
-                            identityChanged =
-                                UsageTimerObservation.accountKey(family: "claude", identity: identity)
-                                != mapped.liveQuotaAccountKey
-                        } else if let previous = credentialGeneration.candidates.first?.accountIdentityKey {
-                            identityChanged = identity != previous.prefix { $0 != "|" }
-                        }
+                    } else if let identity = current.candidates.first?.accountIdentityKey,
+                        let verified = mapped.liveQuotaIdentity
+                    {
+                        identityChanged = !Self.matchesUsageIdentity(identity, verified: verified)
                     }
                 }
             } catch {
