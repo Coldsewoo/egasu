@@ -92,7 +92,7 @@ final class AntigravityBankedResetClaimRouter {
                 // 재시도 성공은 이전 요청의 응답일 수 있어 재조회 전까지 추가 차감하지 않음.
                 self.onInventory?(.init(resets: resets, origin: state.origin))
             }
-            if outcome == .success || result.resets != nil {
+            if result.loginChanged || outcome == .success || result.resets != nil {
                 let refreshAfterClaim = self.refreshAfterClaim
                 Task { await refreshAfterClaim(cardID) }
             }

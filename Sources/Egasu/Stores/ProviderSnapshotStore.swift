@@ -67,6 +67,23 @@ final class ProviderSnapshotStore {
         return cache.snapshot(providerID: providerID, currentIdentityKey: currentIdentityKey)
     }
 
+    /// 로그인 변경은 같은 계정의 목록을 지우고, 재확인한 보유량은 같은 출처에만 반영.
+    func updateBankedResets(origin: AntigravityBankedResetOrigin, resets: [AntigravityBankedReset]?) -> Bool {
+        guard var snapshot = localSnapshots["antigravity"], let displayed = snapshot.antigravityBankedResets,
+            resets == nil ? displayed.origin.scope == origin.scope : displayed.origin == origin,
+            let index = snapshot.lines.firstIndex(where: { $0.label == AntigravityBankedResetParser.metricLabel })
+        else { return false }
+        snapshot.antigravityBankedResets = resets.map { .init(resets: $0, origin: origin) }
+        if let resets {
+            snapshot.lines[index] = AntigravityBankedResetParser.line(for: resets)
+        } else {
+            snapshot.lines.remove(at: index)
+        }
+        localSnapshots[snapshot.providerID] = snapshot
+        cache.store(snapshot, producedByIdentityKey: snapshot.producedByIdentityKey)
+        return true
+    }
+
     func invalidateLiveQuota(for providerID: String, responseIdentity: String? = nil) {
         cache.invalidateLiveQuota(providerID: providerID, identity: responseIdentity ?? identityKeys[providerID])
     }

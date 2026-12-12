@@ -105,15 +105,22 @@ enum AntigravityBankedResetParser {
         var total = 0
         for item in items {
             guard let reset = entry(item), idCounts[reset.resetID] == 1,
-                let sum = UsageLogNumbers.sum(total, reset.availableCount),
-                Double(exactly: sum) != nil
+                Double(exactly: reset.availableCount) != nil
             else {
                 AppLog.warn(LogTag.plugin("antigravity"), "skipping invalid or ambiguous banked reset")
                 if requireCompleteInventory { return nil }
                 continue
             }
+            guard let sum = UsageLogNumbers.sum(total, reset.availableCount) else {
+                AppLog.warn(LogTag.plugin("antigravity"), "banked reset count overflow")
+                return nil
+            }
             total = sum
             resets.append(reset)
+        }
+        guard Double(exactly: total) != nil else {
+            AppLog.warn(LogTag.plugin("antigravity"), "inexact banked reset total")
+            return nil
         }
         return resets
     }

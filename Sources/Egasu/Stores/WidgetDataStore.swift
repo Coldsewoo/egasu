@@ -414,6 +414,10 @@ final class WidgetDataStore {
 
     func clearFailureBackoff(for providerID: String) { refreshCoordinator.clearFailureBackoff(for: providerID) }
     func providerEnablementDidChange() { refreshCoordinator.providerEnablementDidChange() }
+    func updateBankedResets(origin: AntigravityBankedResetOrigin, resets: [AntigravityBankedReset]?) {
+        refreshCoordinator.updateBankedResets(origin: origin, resets: resets)
+    }
+
     func invalidateAuthentication(for providerID: String) {
         refreshCoordinator.invalidateAuthentication(for: providerID)
     }
@@ -676,7 +680,10 @@ final class WidgetDataStore {
     }
 
     func setCodexResetWatch(_ watch: CodexResetWatch?, refreshFailed: Bool = false, isAbsent: Bool = false) {
-        setResetWatch(CodexResetWatchResult(watch: watch, refreshFailed: refreshFailed, isAbsent: isAbsent), for: .codex)
+        setResetWatch(
+            CodexResetWatchResult(watch: watch, refreshFailed: refreshFailed, isAbsent: isAbsent),
+            for: .codex
+        )
     }
 
     func setResetWatch(_ result: CodexResetWatchResult, for feed: ResetWatchFeed) {
