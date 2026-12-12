@@ -3,11 +3,11 @@ import Foundation
 /// Codex·Pi 요청의 정규화 토큰에 같은 장문·캐시 할인·서비스 등급 요율 적용.
 enum CodexUsagePricing {
     private static let specializedLongContextModels: Set<String> = [
-        "gpt-6-cyber", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6.2-astra-healthcare",
+        "gpt-6-cyber", "gpt-6.2-astra-law", "gpt-6-astra-law", "gpt-6.3-astra-healthcare", "gpt-6.2-astra-healthcare",
         "gpt-6.2-sol-healthcare", "gpt-6-astra-healthcare", "gpt-6.1-sol-healthcare",
     ]
     private static let publishedLongContextCacheWriteModels: Set<String> = [
-        "gpt-6.2-astra-law", "gpt-6.2-astra-healthcare", "gpt-6.2-sol-healthcare",
+        "gpt-6.2-astra-law", "gpt-6.3-astra-healthcare", "gpt-6.2-astra-healthcare", "gpt-6.2-sol-healthcare",
     ]
 
     /// 한 집계에서 같은 가격 스냅샷 사용. 모델과 Ultrafast 여부별로 단가 조회 결과 재사용.

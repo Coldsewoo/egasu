@@ -8,6 +8,7 @@ final class CodexCyberPricingTests: XCTestCase {
     private let specializedCases: [(model: String, atThreshold: Double, aboveThreshold: Double, cached: Double)] = [
         ("gpt-6.2-astra-law", 2.576, 4.952016, 3.317616),
         ("gpt-6-astra-law", 3.22, 6.19002, 4.21902),
+        ("gpt-6.3-astra-healthcare", 2.576, 4.952016, 3.317616),
         ("gpt-6.2-astra-healthcare", 2.576, 4.952016, 3.317616),
         ("gpt-6.2-sol-healthcare", 0.644, 1.238004, 0.829404),
         ("gpt-6-astra-healthcare", 3.22, 6.19002, 4.21902),
@@ -107,6 +108,7 @@ final class CodexCyberPricingTests: XCTestCase {
     func testPublishedSpecializedLongContextWritesUseTheirBaseWriteMultiplier() throws {
         let cases = [
             ("gpt-6.2-astra-law", 2.36, 4.700016),
+            ("gpt-6.3-astra-healthcare", 2.36, 4.700016),
             ("gpt-6.2-astra-healthcare", 2.36, 4.700016),
             ("gpt-6.2-sol-healthcare", 0.59, 1.175004),
         ]
@@ -331,7 +333,7 @@ final class CodexCyberPricingTests: XCTestCase {
         )
         for model in [
             "gpt-6-cyber-preview", "gpt-6.2-astra-law-preview", "gpt-6-astra-law-preview",
-            "gpt-6.2-astra-healthcare-preview", "gpt-6.2-sol-healthcare-preview",
+            "gpt-6.3-astra-healthcare-preview", "gpt-6.2-astra-healthcare-preview", "gpt-6.2-sol-healthcare-preview",
             "gpt-6-astra-healthcare-preview", "gpt-6.1-sol-healthcare-preview",
         ] {
             let custom = ModelPricing(
