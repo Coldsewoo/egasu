@@ -3,6 +3,8 @@ import XCTest
 
 @testable import Egasu
 
+private let fixtureLoginKey = AntigravityKeychainToken(accessToken: "fixture-token").bankedResetLoginKey!
+
 final class AntigravityBankedResetParserTests: XCTestCase {
     private static let groups = #""groups":[{"buckets":[{"bucketId":"gemini-5h","remainingFraction":0.5}]}]"#
 
@@ -44,6 +46,28 @@ final class AntigravityBankedResetParserTests: XCTestCase {
             0,
             "ID 없는 항목은 사용할 수 없어 제외"
         )
+    }
+
+    func testMalformedCountsCannotGrantACreditOrExpandUnboundedExpiryLists() throws {
+        let body = Data(
+            """
+            {"bankedResets":[
+              {"resetId":"negative","remainingCount":-1,"claimable":true},
+              {"resetId":"fraction","remainingCount":1.5,"claimable":true},
+              {"resetId":"bool","remainingCount":true,"claimable":true},
+              {"resetId":"huge","remainingCount":"\(Int.max)","expireTime":"2026-12-20T10:00:00Z"},
+              {"resetId":"first","remainingCount":10001,"expireTime":"2026-12-20T10:00:00Z"},
+              {"resetId":"other","remaining_count":"2"},
+              {"resetId":"last","claimable":true}
+            ]}
+            """.utf8
+        )
+        let resets = try XCTUnwrap(AntigravityBankedResetParser.parse(body))
+        XCTAssertEqual(resets.map(\.resetID), ["first", "other", "last"])
+        guard case .values(_, let values, _, let expiries, _, _) = AntigravityBankedResetParser.line(for: resets)
+        else { return XCTFail("values line expected") }
+        XCTAssertEqual(values.first?.number, 10_004)
+        XCTAssertEqual(expiries, [try XCTUnwrap(resets.first?.expiresAt)])
     }
 
     func testIneligibleReasonsAcceptFullShortAndUnknownNames() {
@@ -88,12 +112,20 @@ final class AntigravityBankedResetParserTests: XCTestCase {
 
         let state = AntigravityBankedResetParser.firstState(
             bodies: [daily, production, extra],
-            bases: ["https://daily", "https://prod", "https://extra"]
+            bases: ["https://daily", "https://prod", "https://extra"],
+            loginKey: fixtureLoginKey
         )
 
         XCTAssertEqual(state?.resets.map(\.resetID), ["p"])
-        XCTAssertEqual(state?.origin, .cloudCode(base: "https://prod"))
-        XCTAssertNil(AntigravityBankedResetParser.firstState(bodies: [daily], bases: ["https://daily"]))
+        XCTAssertEqual(state?.origin, .cloudCode(base: "https://prod", loginKey: fixtureLoginKey))
+        XCTAssertEqual(state?.origin.scope, .cloudCode(fixtureLoginKey))
+        XCTAssertNil(
+            AntigravityBankedResetParser.firstState(
+                bodies: [daily],
+                bases: ["https://daily"],
+                loginKey: fixtureLoginKey
+            )
+        )
     }
 
     func testPrecheckStopsBeforeClaimWhenResetIsGoneOrIneligible() {
@@ -113,6 +145,19 @@ final class AntigravityBankedResetParserTests: XCTestCase {
         XCTAssertEqual(Claimer.precheck([reset("c", claimable: false)], resetID: "c"), .noCredit)
     }
 
+    func testConfirmationRequiresTheSameResetIDAndExpiry() {
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+        let selected = reset("a", expiresAt: expiry, claimable: true)
+        let replacement = reset("a", expiresAt: expiry.addingTimeInterval(60), claimable: true)
+        let undated = reset("a", claimable: true)
+        XCTAssertTrue(reset("a", expiresAt: expiry, claimable: true, remaining: 2).matchesClaimTarget(selected))
+        XCTAssertFalse(reset("b", expiresAt: expiry, claimable: true).matchesClaimTarget(selected))
+        XCTAssertFalse(replacement.matchesClaimTarget(selected))
+        XCTAssertFalse(undated.matchesClaimTarget(selected))
+        XCTAssertFalse(selected.matchesClaimTarget(undated))
+    }
+
+    @MainActor
     func testDetailOrdersClaimableFirstThenSoonestAndExplainsStatus() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let manager = AntigravityBankedReset(
@@ -161,6 +206,14 @@ final class AntigravityBankedResetParserTests: XCTestCase {
 final class AntigravityBankedResetClaimTests: XCTestCase {
     private nonisolated static let claimable = #"{"groups":[],"bankedResets":[{"resetId":"r1","claimable":true}]}"#
     private static let production = "https://cloudcode-pa.googleapis.com"
+    private let displayed = AntigravityBankedReset(
+        resetID: "r1",
+        label: nil,
+        expiresAt: nil,
+        claimable: true,
+        ineligibleReason: nil,
+        remainingCount: 1
+    )
 
     func testCloudClaimUsesOnlyThePinnedServerWithResetAndRequestIDs() async throws {
         let http = RoutingHTTPClient { request in
@@ -174,13 +227,14 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
             }
         }
 
-        let outcome = await claimer(http).claim(
-            resetID: "r1",
+        let result = await claimer(http).claim(
+            displayed,
             requestID: "req-1",
-            origin: .cloudCode(base: Self.production)
+            origin: .cloudCode(base: Self.production, loginKey: fixtureLoginKey)
         )
 
-        XCTAssertEqual(outcome, .success)
+        XCTAssertEqual(result.outcome, .success)
+        XCTAssertEqual(result.resets, [])
         XCTAssertEqual(
             http.requests.map(\.url.absoluteString),
             [
@@ -188,6 +242,7 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
                 Self.production + AntigravityUsageClient.claimBankedResetPath,
             ]
         )
+        XCTAssertFalse(http.requests.contains(where: \.allowsRedirects))
         let claim = try XCTUnwrap(http.requests.last)
         XCTAssertEqual(claim.method, "POST")
         XCTAssertEqual(claim.headers["Authorization"], "Bearer fixture-token")
@@ -197,18 +252,40 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
         )
     }
 
+    func testMalformedOrAmbiguousResetsAreExcludedAndPreventClaim() async {
+        for invalid in [
+            #"{"resetId":"r1","claimable":true,"expireTime":"bad"}"#,
+            #"{"resetId":"r1","claimable":true,"expire_time":123}"#,
+            #"{"resetId":"r1","claimable":1}"#,
+            #"{"resetId":"r1","claimable":true},{"reset_id":"r1","remainingCount":2}"#,
+        ] {
+            let body = Data(#"{"groups":[],"bankedResets":[\#(invalid),{"resetId":"other","claimable":true}]}"#.utf8)
+            XCTAssertEqual(AntigravityBankedResetParser.parse(body)?.map(\.resetID), ["other"])
+            let http = RoutingHTTPClient { _ in HTTPResponse(statusCode: 200, headers: [:], body: body) }
+            let result = await claimer(http).claim(
+                displayed,
+                requestID: "req",
+                origin: .cloudCode(base: Self.production, loginKey: fixtureLoginKey)
+            )
+            XCTAssertEqual(result.outcome, .failed)
+            XCTAssertNil(result.resets)
+            XCTAssertEqual(http.requests.map(\.url.path), [AntigravityUsageClient.quotaSummaryPath])
+        }
+    }
+
     func testCloudClaimSendsNothingWhenResetIsNoLongerClaimable() async {
         let http = RoutingHTTPClient { _ in
             HTTPResponse(statusCode: 200, headers: [:], body: Data(#"{"groups":[]}"#.utf8))
         }
 
-        let outcome = await claimer(http).claim(
-            resetID: "r1",
+        let result = await claimer(http).claim(
+            displayed,
             requestID: "req",
-            origin: .cloudCode(base: Self.production)
+            origin: .cloudCode(base: Self.production, loginKey: fixtureLoginKey)
         )
 
-        XCTAssertEqual(outcome, .noCredit)
+        XCTAssertEqual(result.outcome, .noCredit)
+        XCTAssertEqual(result.resets, [])
         XCTAssertFalse(http.requests.contains { $0.url.path == AntigravityUsageClient.claimBankedResetPath })
     }
 
@@ -221,9 +298,14 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
         }
         let daily = "https://daily-cloudcode-pa.googleapis.com"
 
-        let outcome = await claimer(http).claim(resetID: "r1", requestID: "req", origin: .cloudCode(base: daily))
+        let result = await claimer(http).claim(
+            displayed,
+            requestID: "req",
+            origin: .cloudCode(base: daily, loginKey: fixtureLoginKey)
+        )
 
-        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(result.outcome, .failed)
+        XCTAssertNil(result.resets)
         XCTAssertEqual(http.requests.count, 2)
         XCTAssertTrue(http.requests.allSatisfy { $0.url.absoluteString.hasPrefix(daily) })
     }
@@ -248,9 +330,11 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
             authStore: AntigravityAuthStore(keychain: FakeKeychain(nil), files: FakeFiles())
         )
 
-        let outcome = await claimer.claim(resetID: "r1", requestID: "req-2", origin: .languageServer(.app))
+        let result = await claimer.claim(displayed, requestID: "req-2", origin: .languageServer(.app))
 
-        XCTAssertEqual(outcome, .success)
+        XCTAssertEqual(result.outcome, .success)
+        XCTAssertEqual(result.resets, [])
+        XCTAssertFalse(routing.requests.contains(where: \.allowsRedirects))
         let claim = try XCTUnwrap(routing.requests.last)
         XCTAssertEqual(
             claim.url.absoluteString,
@@ -284,13 +368,15 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
 
         let snapshot = await provider.refresh()
 
+        let summaries = http.requests.filter { $0.url.path == AntigravityUsageClient.quotaSummaryPath }
+        XCTAssertFalse(summaries.contains(where: \.allowsRedirects))
         guard case .values(_, let values, _, _, _, _) = snapshot.line(label: "Banked Resets") else {
             return XCTFail("banked resets line expected")
         }
         XCTAssertEqual(values.first?.number, 2)
         XCTAssertEqual(
             snapshot.antigravityBankedResets?.origin,
-            .cloudCode(base: "https://daily-cloudcode-pa.googleapis.com")
+            .cloudCode(base: "https://daily-cloudcode-pa.googleapis.com", loginKey: fixtureLoginKey)
         )
         let decoded = try JSONDecoder().decode(ProviderSnapshot.self, from: JSONEncoder().encode(snapshot))
         XCTAssertNil(decoded.antigravityBankedResets, "디스크 캐시·공유 출력에 사용 정보 미포함")
@@ -345,7 +431,7 @@ final class AntigravityBankedResetClaimTests: XCTestCase {
     }
 }
 
-private struct BankedResetNoProcessRunner: ProcessRunning {
+struct BankedResetNoProcessRunner: ProcessRunning {
     func run(
         executable: String,
         arguments: [String],
@@ -357,7 +443,9 @@ private struct BankedResetNoProcessRunner: ProcessRunning {
 }
 
 /// 실행 중인 Antigravity `language_server`(pid 4276, port 52168) fake.
-private struct BankedResetLSProcessRunner: ProcessRunning {
+struct BankedResetLSProcessRunner: ProcessRunning {
+    var source: AntigravityLanguageServerSource = .app
+
     func run(
         executable: String,
         arguments: [String],
@@ -366,7 +454,12 @@ private struct BankedResetLSProcessRunner: ProcessRunning {
     ) throws -> ProcessResult {
         if executable.hasSuffix("/ps") {
             let command =
-                "4276 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --override_ide_name antigravity --csrf_token tok --app_data_dir antigravity\n"
+                switch source {
+                case .app:
+                    "4276 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --override_ide_name antigravity --csrf_token tok --app_data_dir antigravity\n"
+                case .cli:
+                    "4276 /fixture/.gemini/bin/agy --hub --hub-port=52168 --app_data_dir=antigravity\n"
+                }
             return ProcessResult(exitCode: 0, stdout: command, stderr: "")
         }
         let lsof = "language_ 4276 user 6u IPv4 0x0 0t0 TCP 127.0.0.1:52168 (LISTEN)\n"
@@ -409,16 +502,22 @@ final class AntigravityBankedResetPipelineTests: XCTestCase {
                     remainingCount: 2
                 )
             ],
-            origin: .cloudCode(base: Self.production)
+            origin: .cloudCode(base: Self.production, loginKey: fixtureLoginKey)
         )
 
+        var inventories: [AntigravityBankedResetState] = []
+        router.onInventory = { inventories.append($0) }
         let first = try XCTUnwrap(router.claimAction(for: "antigravity", state: state))
         let firstOutcome = await first("r1")
+        XCTAssertTrue(inventories.isEmpty)
         let reopened = try XCTUnwrap(router.claimAction(for: "antigravity", state: state))
         let retryOutcome = await reopened("r1")
+        XCTAssertTrue(inventories.isEmpty, "재시도 성공은 실제 잔량 확인 전까지 중복 차감하지 않음")
         let nextOutcome = await reopened("r1")
 
         XCTAssertEqual([firstOutcome, retryOutcome, nextOutcome], [.failed, .success, .success])
+        XCTAssertEqual(inventories.map(\.origin), [state.origin])
+        XCTAssertEqual(inventories.map(\.availableCount), [1])
         let requestIDs = try http.requests
             .filter { $0.url.path == AntigravityUsageClient.claimBankedResetPath }
             .map { request -> String in
@@ -455,7 +554,7 @@ final class AntigravityBankedResetPipelineTests: XCTestCase {
         let data = store.data(for: descriptor)
         XCTAssertEqual(
             data.antigravityBankedResets?.origin,
-            .cloudCode(base: "https://daily-cloudcode-pa.googleapis.com")
+            .cloudCode(base: "https://daily-cloudcode-pa.googleapis.com", loginKey: fixtureLoginKey)
         )
         XCTAssertEqual(data.resetCreditCount, 2)
         XCTAssertEqual(data.rowDetail(reportsModels: false), .resets)
