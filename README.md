@@ -47,6 +47,7 @@ Spotlight에서도 `egasu`, `openusage`, `usage`로 검색해 앱 실행 가능.
   agyresets.com 공개 API 기반 Reset Watch 예측 표시.
   보관된 초기화권(Banked Resets)의 보유 수량과 만료 시각 표시.
   사용 가능한 초기화권은 팝오버에서 확인 후 사용.
+  사용이 확인되면 카드 수량을 갱신하고, 로그인 변경이 확인되면 이전 목록을 숨김.
   사용 요청의 응답이 유실되면 같은 앱 실행 중에는 원래 출처와 요청 ID로만 재시도.
   앱·`agy`·Cloud Code 사이에서 조회 경로가 바뀌면 같은 초기화권의 재시도 중단.
 - **[Copilot](/docs/providers/copilot.md)** — AI 크레딧, 추가 사용량, 조직 사용량·청구액, 채팅·코드 완성 할당량.
