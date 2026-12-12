@@ -730,8 +730,6 @@ final class WidgetDataStore {
                 )?.nextExpiry(after: date)
             }
         }
-        // 행이 속한 카드 ID — 카드별 크레딧 사용 요청의 대상 키.
-        result.providerID = descriptor.providerID
         return result.presented(at: date)
     }
 

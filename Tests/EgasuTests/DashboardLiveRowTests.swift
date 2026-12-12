@@ -41,6 +41,62 @@ final class DashboardLiveRowTests: XCTestCase {
         }
     }
 
+    func testClaudeResetDetailsAreReadOnlyWithOrWithoutLiveKinds() throws {
+        let provider = ClaudeProvider.makeProvider(id: "claude@12345678")
+        let descriptor = try XCTUnwrap(
+            ClaudeProvider(provider: provider).widgetDescriptors.first { $0.id == "\(provider.id).rateLimitResets" }
+        )
+        let expiry = now.addingTimeInterval(3600)
+        let credits: [ClaudeResetCredit] = [
+            .init(kind: .full, expiresAt: expiry), .init(kind: .weekly, expiresAt: nil),
+        ]
+        var snapshot = ProviderSnapshot(
+            providerID: provider.id,
+            displayName: provider.displayName,
+            lines: [
+                .values(
+                    label: descriptor.metricLabel,
+                    values: [.init(number: 2, kind: .count, label: "available")],
+                    expiriesAt: [expiry]
+                )
+            ]
+        )
+        snapshot.codexResetClaimBinding = try XCTUnwrap(
+            CodexResetClaimBinding(
+                authState: .init(auth: CodexAuth(tokens: CodexTokens(accessToken: "fixture-token")), source: .keychain)
+            )
+        )
+        func resolve() -> DashboardLine {
+            let data = WidgetDataResolver.resolve(descriptor, snapshot: snapshot, codexResetWatch: .init())
+            return DashboardLine(descriptor: descriptor, data: data)
+        }
+        for details: [ClaudeResetCredit]? in [credits, nil] {
+            snapshot.claudeResetCredits = details
+            let line = resolve()
+            XCTAssertTrue(line.isVisible)
+            XCTAssertEqual(line.data.unboundedDetail, L10n.metrics("%@ held", "2"))
+            XCTAssertNil(line.data.codexResetClaimBinding)
+            let row = DashboardLiveRow(line: line)
+            XCTAssertTrue(row.hasDetail)
+            let detail = try XCTUnwrap(row.claudeResetDetail(at: now))
+            XCTAssertEqual(detail.count, 2)
+            XCTAssertEqual(detail.expiries, [expiry])
+            XCTAssertEqual(detail.claudeCredits, details)
+            XCTAssertNil(detail.claim)
+            XCTAssertNil(detail.claimBinding)
+            XCTAssertTrue(detail.showsHeldCount)
+            let afterExpiry = try XCTUnwrap(row.claudeResetDetail(at: expiry))
+            XCTAssertEqual(afterExpiry.count, 1)
+            XCTAssertEqual(afterExpiry.expiries, [])
+            XCTAssertEqual(afterExpiry.claudeCredits, details.map { [$0[1]] })
+            XCTAssertEqual(line.data.presented(at: expiry).resetCreditCount, 1)
+        }
+        snapshot.lines = [.values(label: descriptor.metricLabel, values: [.init(number: 0, kind: .count)])]
+        XCTAssertFalse(resolve().isVisible)
+        snapshot.lines = []
+        XCTAssertFalse(resolve().isVisible)
+    }
+
     func testOnlyReachedRowsScheduleAOneOffUpdateAtTheReadingExpiry() throws {
         let expiry = now.addingTimeInterval(15)
         var data = sample()

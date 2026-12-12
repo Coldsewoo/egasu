@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// Codex reset credit의 만료 타임라인과 claim 흐름.
+/// 초기화권 만료 타임라인과 Codex 사용 절차.
 /// confirm 진입 때 credit별 idempotency key를 발급해 재시도에 재사용하며, `claim`이 없으면 읽기 전용.
 struct RateLimitResetsDetail: View {
     /// 행의 전체 보유 수. 만료 시각이 없는 크레딧 수를 계산할 때 사용.
     let count: Int
     let expiries: [Date]
+    var claudeCredits: [ClaudeResetCredit]?
+    var showsHeldCount = false
     /// cursor의 popover 내부 여부 보고 — trigger가 inline 값→popover 이동 중 popover를 유지.
     var onHoverChange: (Bool) -> Void
     /// confirm/in-flight 동안 popover를 pin — cursor 이탈로 claim 도중 흐름이 무너지지 않게 유지. claim 흐름 없으면 `nil`.
@@ -36,7 +38,6 @@ struct RateLimitResetsDetail: View {
     private var claimInProgress: Bool { confirmingExpiry != nil || claimingExpiry != nil }
 
     var body: some View {
-        let content = Self.content(count: count, expiries: expiries)
         let showDetachedClaim = claimingExpiry.map { !expiries.contains($0) } ?? false
         VStack(alignment: .leading, spacing: 8) {
             if let banner {
@@ -48,16 +49,34 @@ struct RateLimitResetsDetail: View {
             if showDetachedClaim {
                 claimingRow().transition(.opacity)
             }
-            switch content {
-            case .timeline(let entries, let unknownCount):
-                timeline(entries)
-                if unknownCount > 0, !showDetachedClaim {
-                    unknownExpiriesState(unknownCount)
+            if let claudeCredits, !claudeCredits.isEmpty {
+                ForEach(Self.claudeSections(claudeCredits)) { section in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(section.title).font(.system(size: 11, weight: .medium))
+                        timeline(section.entries)
+                        if section.withoutExpiry > 0 {
+                            HStack {
+                                Text(L10n.dashboard("Expiry unknown"))
+                                Spacer()
+                                Text(countLabel(section.withoutExpiry))
+                            }
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-            case .unknownExpiries(let count):
-                if !showDetachedClaim { unknownExpiriesState(count) }
-            case .empty:
-                if !showDetachedClaim { emptyState }
+            } else {
+                switch Self.content(count: count, expiries: expiries) {
+                case .timeline(let entries, let unknownCount):
+                    timeline(entries)
+                    if unknownCount > 0, !showDetachedClaim {
+                        unknownExpiriesState(unknownCount)
+                    }
+                case .unknownExpiries(let count):
+                    if !showDetachedClaim { unknownExpiriesState(count) }
+                case .empty:
+                    if !showDetachedClaim { emptyState }
+                }
             }
         }
         .padding(14)
@@ -96,15 +115,17 @@ struct RateLimitResetsDetail: View {
         .padding(.vertical, 8)
     }
 
-    /// credit은 있으나 만료 목록을 못 가져온 경우(usage-body count fallback) — 개수를 표시해 행의 "N available"과
-    /// 모순되지 않게 유지.
+    private func countLabel(_ quantity: Int) -> String {
+        showsHeldCount ? L10n.metrics("%@ held", String(quantity)) : L10n.dashboard("%d available", quantity)
+    }
+
     private func unknownExpiriesState(_ count: Int) -> some View {
         VStack(spacing: 8) {
             Image(systemName: "clock.badge.questionmark")
                 .font(.system(size: 20))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text(L10n.dashboard("%d available", count))
+            Text(countLabel(count))
                 .font(.system(size: 11))
                 .foregroundStyle(.primary)
             Text(L10n.dashboard("Expiry times unavailable"))
@@ -207,7 +228,7 @@ struct RateLimitResetsDetail: View {
             if inside { hoveredExpiry = entry.date } else if hoveredExpiry == entry.date { hoveredExpiry = nil }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(entry.accessibilityLabel)
+        .accessibilityLabel(entry.accessibilityLabel(countLabel: countLabel))
     }
 
     @ViewBuilder
@@ -408,6 +429,37 @@ struct RateLimitResetsDetail: View {
         let tint: Color
     }
 
+    struct ClaudeSection: Identifiable {
+        let id: ClaudeResetCredit.Kind
+        let entries: [Entry]
+        let withoutExpiry: Int
+
+        var title: String {
+            switch id {
+            case .full: L10n.dashboard("Full")
+            case .fable: L10n.metrics("Fable")
+            case .fiveHour: L10n.dashboard("5 Hours")
+            case .weekly: L10n.metrics("Weekly")
+            case .other: L10n.metrics("Other")
+            }
+        }
+    }
+
+    static func claudeSections(_ credits: [ClaudeResetCredit], now: Date = Date()) -> [ClaudeSection] {
+        let active = credits.filter { ($0.expiresAt ?? .distantFuture) > now }
+        let groups = Dictionary(grouping: active, by: \.kind)
+        let kinds: [ClaudeResetCredit.Kind] = [.full, .fable, .fiveHour, .weekly, .other]
+        return kinds.compactMap { kind in
+            guard let group = groups[kind] else { return nil }
+            let dates = group.compactMap(\.expiresAt)
+            return ClaudeSection(
+                id: kind,
+                entries: entries(from: dates, now: now),
+                withoutExpiry: group.count - dates.count
+            )
+        }
+    }
+
     /// body가 렌더링할 내용 — count/expiries에서 1회 해석해 empty/count-only/timeline 선택을 unit-test 가능하게 분리.
     enum Content: Equatable {
         case timeline([Entry], unknownCount: Int)
@@ -418,8 +470,9 @@ struct RateLimitResetsDetail: View {
     /// 빈 `expiries`의 중의성 해소 — `count == 0`이면 empty state, 양수 count면 만료 fetch 실패로 개수만 표시.
     static func content(count: Int, expiries: [Date], now: Date = Date()) -> Content {
         let entries = entries(from: expiries, now: now)
-        if !entries.isEmpty { return .timeline(entries, unknownCount: max(0, count - expiries.count)) }
-        if count > 0 { return .unknownExpiries(count: count) }
+        let unknownCount = max(0, count - expiries.count)
+        if !entries.isEmpty { return .timeline(entries, unknownCount: unknownCount) }
+        if unknownCount > 0 { return .unknownExpiries(count: unknownCount) }
         return .empty
     }
 
@@ -433,21 +486,21 @@ struct RateLimitResetsDetail: View {
         let time: String
         let countdown: String?
 
-        var accessibilityLabel: String {
+        func accessibilityLabel(countLabel: (Int) -> String) -> String {
             let label: String
             if let countdown {
                 label = L10n.dashboard("Reset %d, %@, expires in %@", number, time, countdown)
             } else {
                 label = L10n.dashboard("Reset %d, %@", number, time)
             }
-            return quantity > 1 ? "\(label), \(L10n.dashboard("%d available", quantity))" : label
+            return quantity > 1 ? "\(label), \(countLabel(quantity))" : label
         }
     }
 
     /// 만료 시각들로 timeline entry 구성 — 임박 순 정렬, 1부터 번호, 정확 시각 + countdown 쌍.
     /// 임박 판정은 relative 기준(≤5분에 `soon` 수렴) — exact 시각과 countdown이 서로 모순되지 않게 통일.
     static func entries(from expiries: [Date], now: Date = Date()) -> [Entry] {
-        let groups = Dictionary(grouping: expiries, by: { $0 }).sorted { $0.key < $1.key }
+        let groups = Dictionary(grouping: expiries.filter { $0 > now }, by: { $0 }).sorted { $0.key < $1.key }
         return groups.enumerated().map { index, group in
             let (date, credits) = group
             let relative = Formatters.whenLabel(at: date, mode: .relative, now: now)

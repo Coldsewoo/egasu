@@ -223,7 +223,10 @@ extension ClaudeDesktopAuthStoreTests {
             XCTAssertTrue(hasCredentials)
             XCTAssertNotNil(snapshot.line(label: "Session"))
             XCTAssertNil(badge(snapshot.lines, "Error"))
-            XCTAssertEqual(http.requests.map(\.url.absoluteString), ["https://api.anthropic.com/api/oauth/usage"])
+            XCTAssertEqual(
+                http.requests.map(\.url.absoluteString),
+                ["https://api.anthropic.com/api/oauth/usage?cedar_ember=1"]
+            )
             XCTAssertEqual(http.requests.first?.headers["Authorization"], "Bearer desktop-token")
         }
     }

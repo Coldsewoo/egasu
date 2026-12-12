@@ -40,7 +40,9 @@ enum DefaultLayout {
     ]
 
     /// v1 켜짐 목록 형식 이후 추가된 지표 — v1 목록에 없어도 숨김으로 이전하지 않음.
-    static let postLegacyV1MetricIDs: [String] = ["antigravity.resetWatch", "antigravity.bankedResets"]
+    static let postLegacyV1MetricIDs: [String] = [
+        "antigravity.resetWatch", "antigravity.bankedResets", "claude.rateLimitResets",
+    ]
 
     /// v1 켜짐 목록 시절 기본 꺼짐이던 지표 — 켜짐 목록에 없어도 숨김으로 이전하지 않음.
     static let legacyV1DefaultOffMetricIDs: [String] = ["codex.resetWatch"]

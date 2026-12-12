@@ -5,6 +5,7 @@
 "%@ cap" = "%@ cap";
 "%@ chance" = "%@ chance";
 "%@ credits" = "%@ credits";
+"%@ held" = "%@ held";
 "%@ left" = "%@ left";
 "%@ limit" = "%@ limit";
 "%@ · Limit %@" = "%@ · Limit %@";

@@ -34,6 +34,7 @@ struct DashboardLiveRow: View {
         }
         .onChange(of: hasDetail) { _, isAvailable in hover.detailAvailabilityChanged(isAvailable) }
         .onChange(of: line.data.modelBreakdown) { _, _ in hover.dismiss() }
+        .onChange(of: line.data.claudeResetCredits) { _, _ in hover.dismiss() }
         .onChange(of: line.data.antigravityBankedResets?.origin) { _, _ in hover.dismiss() }
         // 초기화권 사용이 강제 새로고침을 일으키므로 고정 중이면 결과 배너를 위해 유지.
         .onChange(of: line.data.expiriesAt) { _, _ in
@@ -58,7 +59,7 @@ struct DashboardLiveRow: View {
     }
 
     var schedule: WidgetRowTimelineSchedule? {
-        let deadline = line.data.forecastDeadline ?? line.data.softLimitReachedUntil
+        let deadline = line.data.forecastDeadline ?? line.data.softLimitReachedUntil ?? line.data.expiriesAt.min()
         guard needsClock || deadline != nil else { return nil }
         return WidgetRowTimelineSchedule(
             deadline: deadline,
@@ -67,19 +68,22 @@ struct DashboardLiveRow: View {
         )
     }
 
+    @ViewBuilder
     private func row(now: Date) -> some View {
         let data = line.data.presented(at: now)
-        return DashboardMetricRow(
-            model: line.dashboardRow(now: now),
-            chartPoints: data.chartPoints,
-            layoutStyle: layoutStyle,
-            onToggleMeterStyle: data.hasMeterStyleToggle ? onToggleMeterStyle : nil,
-            onToggleResetDisplay: data.hasResetLabel(now: now) ? onToggleResetDisplay : nil,
-            paceTooltip: paceTooltip(data, now: now),
-            valueTooltip: valueTooltip(data, now: now),
-            resetTooltip: data.resetTooltip(now: now),
-            figure: figure
-        )
+        if !data.showsResetExpiries || data.resetCreditCount > 0 || retainsResetClaimRow || hover.isPinned {
+            DashboardMetricRow(
+                model: line.dashboardRow(now: now),
+                chartPoints: data.chartPoints,
+                layoutStyle: layoutStyle,
+                onToggleMeterStyle: data.hasMeterStyleToggle ? onToggleMeterStyle : nil,
+                onToggleResetDisplay: data.hasResetLabel(now: now) ? onToggleResetDisplay : nil,
+                paceTooltip: paceTooltip(data, now: now),
+                valueTooltip: valueTooltip(data, now: now),
+                resetTooltip: data.resetTooltip(now: now),
+                figure: figure
+            )
+        }
     }
 
     func paceTooltip(_ data: WidgetData, now: Date) -> String? {
@@ -129,7 +133,8 @@ struct DashboardLiveRow: View {
 
     @ViewBuilder
     private var detail: some View {
-        let data = line.data
+        let now = Date()
+        let data = line.data.presented(at: now)
         switch detailKind {
         case .saved:
             UsageBreakdownSavedDetail(
@@ -162,7 +167,9 @@ struct DashboardLiveRow: View {
                 onHoverChange: { inside in hover.detailHover(inside) }
             )
         case .resets:
-            if let banked = data.antigravityBankedResets {
+            if let claude = claudeResetDetail(at: now) {
+                claude
+            } else if let banked = data.antigravityBankedResets {
                 AntigravityBankedResetsDetail(
                     resets: banked.resets,
                     onHoverChange: { inside in hover.detailHover(inside) },
@@ -179,6 +186,7 @@ struct DashboardLiveRow: View {
                 RateLimitResetsDetail(
                     count: data.resetCreditCount,
                     expiries: data.expiriesAt,
+                    showsHeldCount: data.showsHeldResetCount,
                     onHoverChange: { inside in hover.detailHover(inside) },
                     onPinChange: { pinned in
                         hover.setPinned(pinned)
@@ -197,6 +205,19 @@ struct DashboardLiveRow: View {
         case nil:
             EmptyView()
         }
+    }
+
+    /// 종류가 없는 캐시도 Claude 초기화권은 읽기 전용.
+    func claudeResetDetail(at date: Date) -> RateLimitResetsDetail? {
+        guard ProviderAccountID.canonicalMetricID(line.id) == "claude.rateLimitResets" else { return nil }
+        let data = line.data.presented(at: date)
+        return RateLimitResetsDetail(
+            count: data.resetCreditCount,
+            expiries: data.expiriesAt,
+            claudeCredits: data.claudeResetCredits,
+            showsHeldCount: true,
+            onHoverChange: { inside in hover.detailHover(inside) }
+        )
     }
 
     private var resetClaimAction: ((Date, String) async -> ResetClaimOutcome)? {

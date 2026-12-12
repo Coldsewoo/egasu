@@ -131,7 +131,7 @@ extension ClaudeProvider {
             usageTimerCredentialState = working
             usageTimerCredentialState?.sourceText = nil
             let verifiedKey = UsageTimerObservation.accountKey(family: "claude", identity: accountKey)
-            mapped.liveQuotaAccountKey = verifiedKey
+            mapped.liveQuotaIdentity = accountKey
             if let identity, !identity.contains("|"), let token = working.oauth.accessToken {
                 mapped.legacySwitchIdentity = .init(identityKey: accountKey, accessToken: token)
             }
@@ -228,12 +228,11 @@ extension ClaudeProvider {
             let profile = try JSONDecoder().decode(ClaudeProfileResponse.self, from: response.body)
             let identity = try profile.accountIdentityKey()
             if let expectedIdentity = expectedGeneration.candidates.compactMap(\.accountIdentityKey).first {
-                let verifiedIdentity = expectedIdentity.contains("|") ? identity : String(identity.prefix { $0 != "|" })
-                guard verifiedIdentity == expectedIdentity else {
+                guard Self.matchesUsageIdentity(expectedIdentity, verified: identity) else {
                     throw ClaudeUsageStateStore.StoreError.identityUnavailable
                 }
             }
-            // 프로필 신원은 사용량 저장 키로만 사용. 로컬 credential 세대와 홈 메타데이터는 변경하지 않음.
+            // 프로필 확인 결과를 로컬 자격 증명과 홈 메타데이터에 기록하지 않음.
             return identity
         } catch let change as ProfileScopeRemoved {
             throw change
@@ -249,14 +248,22 @@ extension ClaudeProvider {
         _ state: ClaudeCredentialState,
         expected: ClaudeCredentialGeneration
     ) async throws {
+        let current = try await currentUsageCredentials(state)
+        guard current == expected else { throw ClaudeAuthError.credentialsChanged }
+    }
+
+    static func matchesUsageIdentity(_ local: String, verified: String) -> Bool {
+        local.contains("|") ? local == verified : local == verified.prefix { $0 != "|" }
+    }
+
+    func currentUsageCredentials(_ state: ClaudeCredentialState) async throws -> ClaudeCredentialGeneration {
         let allowInteraction = ProviderRefreshContext.isManual
-        let current = try await loadOffMainActor { [authStore] in
+        return try await loadOffMainActor { [authStore] in
             try authStore.credentialGeneration(
                 forceDesktopFallback: state.source == .desktop,
                 allowAccountInteraction: allowInteraction
             )
         }
-        guard current == expected else { throw ClaudeAuthError.credentialsChanged }
     }
 
     private func rateLimitedUsage(

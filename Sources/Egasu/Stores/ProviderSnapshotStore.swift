@@ -231,6 +231,7 @@ final class ProviderSnapshotStore {
                 retained.isDegraded = true
                 retained.liveQuotaObservedAt = nil
                 retained.codexResetClaimBinding = nil
+                retained.claudeResetCredits = nil
                 retained.antigravityBankedResets = nil
                 if let history = snapshot.usageHistory,
                     let descriptor = registry.historyDescriptorsByProvider[providerID]

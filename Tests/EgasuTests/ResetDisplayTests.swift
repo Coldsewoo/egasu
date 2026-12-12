@@ -230,7 +230,10 @@ final class ResetDisplayTests: XCTestCase {
         )
 
         let suffixed = descriptors.filter { $0.sample.traySuffix != nil }
-        XCTAssertEqual(suffixed.map(\.id), ["codex.rateLimitResets", "antigravity.bankedResets"])
+        XCTAssertEqual(
+            suffixed.map(\.id),
+            ["claude.rateLimitResets", "codex.rateLimitResets", "antigravity.bankedResets"]
+        )
         XCTAssertEqual(Set(suffixed.compactMap(\.sample.traySuffix)), ["resets"])
     }
 
@@ -363,14 +366,15 @@ final class ResetDisplayTests: XCTestCase {
         XCTAssertEqual(entries[1].countdown, "12d 18h")
     }
 
-    func testResetsPopoverPastDueEntryReadsSoonWithNoCountdown() {
+    func testResetsPopoverDropsExpiredEntriesAndKeepsOnlyUnknownCounts() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let entries = RateLimitResetsDetail.entries(from: [now.addingTimeInterval(-60)], now: now)
-
-        XCTAssertEqual(entries.count, 1)
-        XCTAssertEqual(entries[0].time, "Expiring soon")
-        XCTAssertNil(entries[0].countdown)
-        XCTAssertEqual(entries[0].severity, .critical)
+        let dates = [now.addingTimeInterval(-60), now]
+        XCTAssertTrue(RateLimitResetsDetail.entries(from: dates, now: now).isEmpty)
+        XCTAssertEqual(RateLimitResetsDetail.content(count: 2, expiries: dates, now: now), .empty)
+        XCTAssertEqual(
+            RateLimitResetsDetail.content(count: 3, expiries: dates, now: now),
+            .unknownExpiries(count: 1)
+        )
     }
 
     func testResetsPopoverImminentFutureCreditCollapsesToSoon() {

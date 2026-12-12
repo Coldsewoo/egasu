@@ -110,15 +110,20 @@ struct ClaudeDesktopAuthStore: Sendable {
 
     /// Keychain 접근 전에 토큰 캐시와 쿠키 파일이 있는지 확인.
     func hasCredentialMaterial() -> Bool {
-        let configPath = path(Self.configRelativePath)
-        guard let text = try? files.readTextIfPresent(configPath),
-            let data = text.data(using: .utf8),
-            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            root[Self.cacheV2Key] is String || root[Self.cacheV1Key] is String
-        else {
-            return false
-        }
+        guard (try? hasTokenCache()) == true else { return false }
         return Self.cookieRelativePaths.contains { files.exists(path($0)) }
+    }
+
+    func hasTokenCache() throws -> Bool {
+        guard let text = try files.readTextIfPresent(path(Self.configRelativePath)) else { return false }
+        guard let root = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+            throw ClaudeDesktopCredentialError.invalidAccountMetadata
+        }
+        if root[Self.cacheV2Key] is String || root[Self.cacheV1Key] is String { return true }
+        if root[Self.cacheV2Key] != nil || root[Self.cacheV1Key] != nil {
+            throw ClaudeDesktopCredentialError.invalidAccountMetadata
+        }
+        return false
     }
 
     func load(allowInteraction: Bool) -> ClaudeDesktopCredentialResult {

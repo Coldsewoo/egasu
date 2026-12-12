@@ -54,6 +54,8 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
     var freshnessDate: Date { quotaObservedAt ?? refreshedAt }
     /// 실제 성공 응답의 인증 연결. 디스크 캐시·공유 출력에서 제외하여 재실행 후 fresh 조회 전 소비 금지.
     var codexResetClaimBinding: CodexResetClaimBinding?
+    /// 현재 Claude 응답의 종류별 초기화권. 조회 불가와 보유량 0개를 구분하고 저장하지 않음.
+    var claudeResetCredits: [ClaudeResetCredit]?
     /// 현재 응답의 Antigravity 초기화권과 출처. 디스크 캐시·공유 출력에서 제외하여 재실행 후 fresh 조회 전 사용 금지.
     var antigravityBankedResets: AntigravityBankedResetState?
     /// 화면 한도와 별도로 확인한 실행용 관측 시각. 현재 갱신에서만 사용.
@@ -147,6 +149,12 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
         lines.first { $0.label == label }
     }
 
+    mutating func invalidateQuotaIdentity() {
+        invalidatesQuotaIdentity = true
+        liveQuotaAccountKey = nil
+        legacyClaudeSwitchIdentity = nil
+    }
+
     /// `error(provider:message:)`의 성공 경로 대응 — provider에서 `providerID`/`displayName` 파생.
     /// `refreshedAt` 필수 — 각 호출이 자신의 `now()` 전달.
     static func make(
@@ -199,7 +207,9 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
             authenticationIssue: ProviderAuthenticationIssue(error: error),
             presentation: UserFacingErrors.presentation(error)
         )
-        snapshot.invalidatesQuotaIdentity = (error as? CodexAuthError) == .credentialsChanged
+        if (error as? CodexAuthError) == .credentialsChanged || (error as? ClaudeAuthError) == .credentialsChanged {
+            snapshot.invalidateQuotaIdentity()
+        }
         return snapshot
     }
 

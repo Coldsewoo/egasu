@@ -42,7 +42,7 @@ final class ClaudeAccountIsolationTests: XCTestCase {
         let fixture = makeFixture(
             credentials: credentials(access: "shared", refresh: "refresh-a", plan: "pro")
         ) { request in
-            guard request.url.absoluteString.hasSuffix("/api/oauth/usage") else {
+            guard request.url.path.hasSuffix("/api/oauth/usage") else {
                 return HTTPResponse(statusCode: 404, headers: [:], body: Data())
             }
             return calls.next() == 1
@@ -162,6 +162,29 @@ final class ClaudeAccountIsolationTests: XCTestCase {
         XCTAssertEqual(snapshot.plan, "Max")
         XCTAssertEqual(sessionUsage(snapshot), 75)
         XCTAssertEqual(usageRequests(fixture.http).count, 2)
+        XCTAssertFalse(snapshot.invalidatesQuotaIdentity)
+    }
+
+    func testLoginChangesOnBothUsageAttemptsInvalidatePreviousQuotaIdentity() async {
+        let accountA = credentials(access: "account-a", refresh: "refresh-a", plan: "pro")
+        let accountB = credentials(access: "account-b", refresh: "refresh-b", plan: "max")
+        let files = FakeFiles([path: accountA])
+        let fixture = makeFixture(files: files) { [path] request in
+            let first = request.headers["Authorization"] == "Bearer account-a"
+            files.files["/tmp/claude/.claude.json"] = claudeUsageTestIdentity(first ? "account-b" : "account-a")
+            files.files[path] = first ? accountB : accountA
+            return Self.usageResponse(percent: 25)
+        }
+
+        let snapshot = await fixture.provider.refresh()
+
+        XCTAssertEqual(usageRequests(fixture.http).count, 2)
+        XCTAssertEqual(snapshot.refreshFailure?.message, ClaudeAuthError.credentialsChanged.localizedDescription)
+        XCTAssertTrue(snapshot.invalidatesQuotaIdentity)
+        XCTAssertFalse(
+            ProviderSnapshot.error(provider: fixture.provider.provider, error: ClaudeAuthError.rotationInProgress)
+                .invalidatesQuotaIdentity
+        )
     }
 
     func testHigherPriorityLoginAddedDuringUsageRequestWins() async {
@@ -524,7 +547,7 @@ final class ClaudeAccountIsolationTests: XCTestCase {
     }
 
     private func usageRequests(_ http: RoutingHTTPClient) -> [HTTPRequest] {
-        http.requests.filter { $0.url.absoluteString.hasSuffix("/api/oauth/usage") }
+        http.requests.filter { $0.url.path.hasSuffix("/api/oauth/usage") }
     }
 
     private func sessionUsage(_ snapshot: ProviderSnapshot) -> Double? {

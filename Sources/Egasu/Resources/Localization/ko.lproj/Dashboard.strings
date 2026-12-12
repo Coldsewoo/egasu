@@ -3,6 +3,7 @@
 "%d available" = "%d개 사용 가능";
 "%dm" = "%d분";
 "%ds" = "%d초";
+"5 Hours" = "5시간";
 "A reset credit expires within 48 hours" = "48시간 이내에 만료되는 초기화권 있음";
 "A reset credit expires within 7 days" = "7일 이내에 만료되는 초기화권 있음";
 "API Keys" = "API 키";
@@ -27,7 +28,9 @@
 "Dismiss" = "닫기";
 "Expires %@" = "%@ 만료";
 "Expiring soon" = "곧 만료";
+"Expiry unknown" = "만료일 미확인";
 "Expiry times unavailable" = "만료 시간을 확인할 수 없습니다";
+"Full" = "전체";
 "Hide" = "숨기기";
 "Hide %@" = "%@ 숨기기";
 "Immediately reset your usage limits. This can't be undone." = "사용량 한도를 즉시 초기화합니다. 이 작업은 되돌릴 수 없습니다.";

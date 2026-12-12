@@ -10,6 +10,7 @@ Claude Code 또는 Claude Desktop의 기존 로그인으로 Claude 구독 한도
 | Weekly | 7일 기간 사용량 |
 | Sonnet | 별도 주간 Sonnet 한도(요금제에 따라 다름) |
 | Fable | 별도 주간 Fable 한도(`limits` 배열의 모델 범위 기간) |
+| Rate Limit Resets | 응답에 포함된 미사용 한도 초기화권 수량 |
 | Extra Usage | 월간 상한에서 차감된 추가 사용 크레딧 |
 | Today / Yesterday / Last 30 Days | 로컬 지출 — 비용, 토큰 또는 둘 다(아래 참조) |
 
@@ -22,10 +23,19 @@ Ultra를 직접 반환한 응답에는 과거 사용량 배수를 덧붙이지 �
 
 ## 한도 초기화권 확인
 
-5시간·주간·Fable 초기화권 보유 여부는 해당 Claude 계정의 **설정 → 사용량**에서 확인. [Claude 사용량 설정](https://claude.ai/settings/usage) · [Anthropic 초기화권 안내](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset)
-만료일이 있는 초기화권은 같은 화면에 만료일 표시.
-egasu가 표시하는 Session·Weekly의 초기화 시각은 정기 한도 주기가 끝나는 시각.
-개별 초기화권의 보유 수량과 만료일은 카드에서 제공하지 않음.
+계정별 사용량을 새로고침할 때 Claude가 미사용 초기화권을 제공하면 **Rate Limit Resets**에 보유 수량 표시.
+상세에서 전체·Fable·5시간·주간·기타 초기화권을 구분하고 종류별 만료 시각과 수량 표시.
+응답에 만료일이 없으면 만료일 미확인으로 표시.
+사용 기간 전이거나 일시 중지·소진된 초기화권은 제외.
+만료 시각이 지난 초기화권은 캐시를 표시할 때도 보유 수량과 만료 목록에서 제외.
+한도를 아직 충분히 쓰지 않아 지금 사용할 수 없는 초기화권도 보유량에 포함.
+사용 이력 수집 중 계정·조직 변경이나 로그아웃이 확인되면 해당 카드의 이전 초기화권 표시와 주간 한도 알림 예약 제거.
+같은 계정의 토큰 갱신이나 일시적인 로그인 정보 읽기 실패 시 기존 알림 예약 유지.
+
+Claude가 앱에 따라 목록을 제공하지 않을 수 있으므로 행이 없어도 보유량 0개로 단정할 수 없음.
+계정별 보유 내역 확인과 사용은 [Claude 설정 → 사용량](https://claude.ai/settings/usage)에서 진행. [Anthropic 초기화권 안내](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset)
+egasu는 조회만 지원하며 사용 요청을 보내지 않음.
+Session·Weekly의 초기화 시각은 정기 한도 주기가 끝나는 시각.
 
 ## 구독 타이머
 
@@ -283,6 +293,10 @@ Claude가 활성화돼 있으면 실행 시, 활성화 시, 5분마다, 대시�
 ## 내부 동작
 
 선택한 OAuth 토큰으로 `GET https://api.anthropic.com/api/oauth/usage` 호출.
+기본 운영 주소에서만 `cedar_ember=1`로 초기화권 목록을 함께 요청.
+옵션이 거부되면 기본 사용량 조회로 재시도.
+`eligible`이 참인 목록의 `resets_left`와 `ends_at`을 사용하며 지급 식별자는 저장하지 않음.
+`gives_back_weekly`가 참이면 `type`이 `full`이어도 Fable로 분류.
 로컬에서 토큰의 신원을 확인할 수 없으면 같은 API 주소의 `/api/oauth/profile`로 먼저 확인.
 이 과정에서도 Claude Code 토큰 갱신과 로그인 교체 검증을 적용하며 Desktop 토큰은 읽기 전용 유지.
 Claude Code 토큰은 `platform.claude.com/v1/oauth/token`에서 갱신하고, Claude Desktop 토큰은 읽기 전용이므로 Desktop 자체에서 갱신 필요.

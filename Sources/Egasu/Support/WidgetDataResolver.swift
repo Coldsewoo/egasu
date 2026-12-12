@@ -46,7 +46,11 @@ enum WidgetDataResolver {
                 }
                 result.valueTooltipNote = details.joined(separator: "\n").nilIfEmpty
             }
-            result.codexResetClaimBinding = snapshot.codexResetClaimBinding
+            if metricID == "claude.rateLimitResets" {
+                result.claudeResetCredits = snapshot.claudeResetCredits
+            } else if metricID == "codex.rateLimitResets" {
+                result.codexResetClaimBinding = snapshot.codexResetClaimBinding
+            }
             if descriptor.metricLabel == AntigravityBankedResetParser.metricLabel {
                 result.antigravityBankedResets = snapshot.antigravityBankedResets
             }
@@ -62,6 +66,7 @@ enum WidgetDataResolver {
             result.hasData = false
         }
 
+        result.providerID = descriptor.providerID
         return result
     }
 

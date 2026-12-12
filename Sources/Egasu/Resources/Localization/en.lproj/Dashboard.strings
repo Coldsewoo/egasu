@@ -3,6 +3,7 @@
 "%d available" = "%d available";
 "%dm" = "%dm";
 "%ds" = "%ds";
+"5 Hours" = "5 Hours";
 "A reset credit expires within 48 hours" = "A reset credit expires within 48 hours";
 "A reset credit expires within 7 days" = "A reset credit expires within 7 days";
 "API Keys" = "API Keys";
@@ -27,7 +28,9 @@
 "Dismiss" = "Dismiss";
 "Expires %@" = "Expires %@";
 "Expiring soon" = "Expiring soon";
+"Expiry unknown" = "Expiry unknown";
 "Expiry times unavailable" = "Expiry times unavailable";
+"Full" = "Full";
 "Hide" = "Hide";
 "Hide %@" = "Hide %@";
 "Immediately reset your usage limits. This can't be undone." = "Immediately reset your usage limits. This can't be undone.";

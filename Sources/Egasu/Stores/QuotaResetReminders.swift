@@ -85,6 +85,7 @@ final class QuotaResetReminders {
     }
 
     func receivedSnapshot(_ snapshot: ProviderSnapshot) {
+        if snapshot.invalidatesQuotaIdentity { return invalidate([snapshot.providerID]) }
         guard invalidatedCards.contains(snapshot.providerID), snapshot.authenticationIssue == nil,
             snapshot.liveQuotaObservedAt != nil
                 || (snapshot.isDegraded != true && snapshot.quotaObservedAt == nil && snapshot.usageRetryAfter == nil)
@@ -195,7 +196,8 @@ final class QuotaResetReminders {
         }
     }
 
-    private static func accountIdentity(for snapshot: ProviderSnapshot, catalogIdentity: String?) -> String? {
+    static func accountIdentity(for snapshot: ProviderSnapshot, catalogIdentity: String?) -> String? {
+        guard !snapshot.invalidatesQuotaIdentity else { return nil }
         switch ProviderAccountID.family(of: snapshot.providerID) {
         case "claude":
             guard let catalogIdentity else { return snapshot.liveQuotaAccountKey }
