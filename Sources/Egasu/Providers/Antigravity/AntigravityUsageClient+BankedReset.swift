@@ -44,7 +44,8 @@ extension AntigravityUsageClient {
                 "x-codeium-csrf-token": csrf,
             ],
             body: Self.bankedResetClaimBody(resetID: resetID, requestID: requestID),
-            timeout: 15
+            timeout: 15,
+            allowsRedirects: false
         )
         return try? await lsHTTP.send(request)
     }
@@ -52,7 +53,13 @@ extension AntigravityUsageClient {
     /// 지정한 Cloud Code 서버 하나에만 요청 — 다른 서버로 넘기지 않음.
     func cloudCode(base: String, path: String, token: String, payload: Data) async -> CloudCodeOutcome {
         guard let url = URL(string: base + path) else { return .unavailable }
-        let request = Self.cloudCodeRequest(url: url, token: token, userAgent: Self.clientUserAgent, payload: payload)
+        let request = Self.cloudCodeRequest(
+            url: url,
+            token: token,
+            userAgent: Self.clientUserAgent,
+            payload: payload,
+            allowsRedirects: false
+        )
         guard let response = try? await http.send(request) else { return .unavailable }
         if response.statusCode == 401 || response.statusCode == 403 { return .authFailed }
         if (200..<300).contains(response.statusCode) { return .ok(response.body) }

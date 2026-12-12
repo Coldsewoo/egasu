@@ -537,6 +537,13 @@ final class ProviderRefreshCoordinator {
         onSnapshotsChanged?(snapshotStore.rendered(refreshResults: refreshResults))
     }
 
+    func updateBankedResets(origin: AntigravityBankedResetOrigin, resets: [AntigravityBankedReset]?) {
+        guard snapshotStore.updateBankedResets(origin: origin, resets: resets) else { return }
+        // 사용 전 시작한 조회가 새 보유량을 덮어쓰지 않도록 해당 결과만 무효화.
+        authenticationGenerations["antigravity", default: 0] &+= 1
+        rebuildRenderedSnapshots()
+    }
+
     func invalidateAuthentication(for providerID: String) {
         refreshSchedule.clear(providerID)
         guard providersByID[providerID] != nil else { return }

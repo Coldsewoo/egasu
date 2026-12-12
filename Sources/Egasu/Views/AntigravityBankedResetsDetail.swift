@@ -13,7 +13,7 @@ struct AntigravityBankedResetsDetail: View {
     /// 요청 ID는 router가 초기화권마다 보관 — 팝오버를 닫아도 재시도 ID 유지.
     var claim: ((_ resetID: String) async -> ResetClaimOutcome)?
 
-    @State private var confirmingID: String?
+    @State private var confirming: AntigravityBankedReset?
     @State private var claimingID: String?
     @State private var hoveredID: String?
     @State private var claimTask: Task<Void, Never>?
@@ -23,7 +23,7 @@ struct AntigravityBankedResetsDetail: View {
     private static let width: CGFloat = 250
     private static let flowAnimation: Animation = .snappy(duration: 0.25)
 
-    private var busy: Bool { confirmingID != nil || claimingID != nil }
+    private var busy: Bool { confirming != nil || claimingID != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -32,8 +32,8 @@ struct AntigravityBankedResetsDetail: View {
                     .transition(.scale(scale: 0.95, anchor: .top).combined(with: .opacity))
             }
             ForEach(Self.ordered(resets), id: \.resetID) { reset in
-                if confirmingID == reset.resetID {
-                    confirmCard(reset)
+                if let confirming, reset.claimable, reset.matchesClaimTarget(confirming) {
+                    confirmCard(confirming)
                 } else if claimingID == reset.resetID {
                     claimingRow
                 } else {
@@ -50,9 +50,9 @@ struct AntigravityBankedResetsDetail: View {
             case .ended: onHoverChange(false)
             }
         }
-        // 확인 대기 항목이 새 응답에서 사라지면 확인을 접고 고정 해제.
+        // 같은 ID라도 만료 시각이 달라지면 새로 확인.
         .onChange(of: resets) { _, newValue in
-            if let confirmingID, !newValue.contains(where: { $0.resetID == confirmingID && $0.claimable }) {
+            if let confirming, !newValue.contains(where: { $0.claimable && $0.matchesClaimTarget(confirming) }) {
                 cancelConfirm()
             }
         }
@@ -199,24 +199,25 @@ struct AntigravityBankedResetsDetail: View {
     // MARK: - Claim flow
 
     private func beginConfirm(_ reset: AntigravityBankedReset) {
-        guard claim != nil, reset.claimable, !busy, !finished else { return }
+        guard claim != nil, reset.claimable, !reset.isExpired(at: Date()), !busy, !finished else { return }
         withAnimation(Self.flowAnimation) {
             banner = nil
             hoveredID = nil
-            confirmingID = reset.resetID
+            confirming = reset
         }
         onPinChange?(true)
     }
 
     private func cancelConfirm() {
-        withAnimation(Self.flowAnimation) { confirmingID = nil }
+        withAnimation(Self.flowAnimation) { confirming = nil }
         onPinChange?(false)
     }
 
     private func runClaim(_ reset: AntigravityBankedReset) {
-        guard let claim, confirmingID == reset.resetID, claimingID == nil else { return }
+        guard let claim, confirming == reset, claimingID == nil else { return }
+        guard !reset.isExpired(at: Date()) else { return cancelConfirm() }
         withAnimation(Self.flowAnimation) {
-            confirmingID = nil
+            confirming = nil
             claimingID = reset.resetID
         }
         claimTask = Task {
@@ -235,7 +236,7 @@ struct AntigravityBankedResetsDetail: View {
     private func resetClaimState() {
         claimTask?.cancel()
         claimTask = nil
-        confirmingID = nil
+        confirming = nil
         claimingID = nil
         hoveredID = nil
         banner = nil

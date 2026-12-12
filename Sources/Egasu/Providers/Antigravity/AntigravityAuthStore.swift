@@ -7,6 +7,15 @@ struct AntigravityKeychainToken: Sendable, Equatable {
     var accessToken: String?
     var refreshToken: String?
     var expiry: Date?
+
+    /// 초기화권 조회 당시 로그인 지문. 같은 갱신 토큰으로 발급된 액세스 토큰 교체는 허용.
+    var bankedResetLoginKey: Data? {
+        if let refreshToken {
+            return Data(SHA256.hash(data: Data("refresh:\(refreshToken)".utf8)))
+        }
+        guard let accessToken else { return nil }
+        return Data(SHA256.hash(data: Data("access:\(accessToken)".utf8)))
+    }
 }
 
 struct AntigravityAuthStore: Sendable {

@@ -311,6 +311,12 @@ final class AppContainer {
                 await dataStore?.refreshAfterClaim(providerID: providerID)
             }
         )
+        antigravityBankedResetClaim.onInventory = { [weak dataStore] state in
+            dataStore?.updateBankedResets(origin: state.origin, resets: state.resets)
+        }
+        antigravityBankedResetClaim.onLoginChanged = { [weak dataStore] origin in
+            dataStore?.updateBankedResets(origin: origin, resets: nil)
+        }
 
         self.privacy = MenuBarPrivacyStore()
         self.localAPI = LocalUsageServer(state: { [layout, enablement, dataStore] in

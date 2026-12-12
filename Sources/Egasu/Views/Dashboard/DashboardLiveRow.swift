@@ -34,6 +34,7 @@ struct DashboardLiveRow: View {
         }
         .onChange(of: hasDetail) { _, isAvailable in hover.detailAvailabilityChanged(isAvailable) }
         .onChange(of: line.data.modelBreakdown) { _, _ in hover.dismiss() }
+        .onChange(of: line.data.antigravityBankedResets?.origin) { _, _ in hover.dismiss() }
         // 초기화권 사용이 강제 새로고침을 일으키므로 고정 중이면 결과 배너를 위해 유지.
         .onChange(of: line.data.expiriesAt) { _, _ in
             if !hover.isPinned && !retainsResetClaimRow { hover.dismiss() }
@@ -173,6 +174,7 @@ struct DashboardLiveRow: View {
                         antigravityBankedResetClaim?.claimAction(for: $0, state: banked)
                     }
                 )
+                .id(banked.origin)
             } else {
                 RateLimitResetsDetail(
                     count: data.resetCreditCount,

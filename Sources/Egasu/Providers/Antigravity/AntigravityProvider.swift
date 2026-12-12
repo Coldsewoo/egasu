@@ -180,6 +180,15 @@ final class AntigravityProvider: ProviderRuntime {
             )
         }
 
+        // 로컬 이력 조회 중에도 로그인이 바뀔 수 있어 실제 Cloud Code 초기화권이 있는 경우에만 재확인.
+        if let banked = quota?.bankedResets, banked.availableCount > 0,
+            case .cloudCode(_, let loginKey) = banked.origin, !(await authStore.matchesBankedResetLogin(loginKey))
+        {
+            quota?.bankedResets = nil
+            AppLog.warn(LogTag.auth("antigravity"), "discarding banked resets: login no longer matches")
+        }
+        if Task.isCancelled { return ProviderSnapshot.error(provider: provider, error: CancellationError()) }
+
         let history = scan?.usageHistory
         let hasLocalUsage =
             history?.series.daily.contains { $0.totalTokens > 0 || ($0.costUSD ?? 0) > 0 } == true
@@ -343,7 +352,7 @@ final class AntigravityProvider: ProviderRuntime {
         let authStore = self.authStore
         let keychainToken = try await loadOffMainActor { try authStore.loadKeychainToken() }
 
-        guard let keychainToken else {
+        guard let keychainToken, let loginKey = keychainToken.bankedResetLoginKey else {
             // 확인된 로그아웃은 파생 cache 무효화. Keychain 읽기 실패는 위에서 throw되고 복구를 위해 cache를 의도적으로 보존.
             await loadOffMainActor { authStore.discardCachedToken() }
             throw AntigravityError.notSignedIn
@@ -364,7 +373,7 @@ final class AntigravityProvider: ProviderRuntime {
 
         var sawAuthFailure = false
         for token in tokens {
-            switch await fetchCloudCode(token: token) {
+            switch await fetchCloudCode(token: token, loginKey: loginKey) {
             case .success(let result):
                 recordUsageTimer(lines: result.lines, credentials: keychainToken)
                 return result
@@ -384,7 +393,7 @@ final class AntigravityProvider: ProviderRuntime {
                         sourceRefreshToken: refreshToken
                     )
                 }
-                switch await fetchCloudCode(token: accessToken) {
+                switch await fetchCloudCode(token: accessToken, loginKey: loginKey) {
                 case .success(let result):
                     recordUsageTimer(lines: result.lines, credentials: keychainToken)
                     return result
@@ -412,7 +421,7 @@ final class AntigravityProvider: ProviderRuntime {
         case unavailable
     }
 
-    private func fetchCloudCode(token: String) async -> CloudCodeProbe {
+    private func fetchCloudCode(token: String, loginKey: Data) async -> CloudCodeProbe {
         // authoritative 우선: quota summary(병합 pool + weekly window). 파싱된 summary는 usable bucket이 0이어도 답 — 아래 legacy chain은 quota 부재를 "fully used"로 지어내므로 절대 흘러가면 안 됨. 404(RPC 없는 빌드)는 `.unavailable`로 fallthrough.
         switch await usageClient.cloudCodeQuotaSummaries(token: token) {
         case .authFailed:
@@ -424,7 +433,11 @@ final class AntigravityProvider: ProviderRuntime {
                         plan: await loadPlan(token: token),
                         lines: parsed.lines,
                         hasIncompleteWeeklyQuota: parsed.hasIncompleteWeeklyQuota,
-                        bankedResets: AntigravityBankedResetParser.firstState(bodies: bodies, bases: bases)
+                        bankedResets: AntigravityBankedResetParser.firstState(
+                            bodies: bodies,
+                            bases: bases,
+                            loginKey: loginKey
+                        )
                     )
                 )
             }
