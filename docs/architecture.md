@@ -245,7 +245,8 @@ Mac 로컬 소스는 기기별 파일을 합산할 수 있지만, Cursor처럼 �
 
 ## 알림
 
-`NotificationSettingsStore`는 잔량·속도·한도 회복 알림, 주간·월간 한도 초기화, Codex 초기화권 만료 및 Reset Watch의 개별 설정 저장.
+`NotificationSettingsStore`는 잔량·속도·한도 회복 알림과 주간·월간 한도 초기화 알림 설정 저장.
+초기화권 만료 알림은 Claude·Codex·Antigravity별로, Reset Watch 알림은 Codex·Antigravity별로 설정 저장.
 `DisplaySettingsStore`는 공통 임계값과 사용 속도 표시 설정 저장.
 `PriorityLimits`의 기본값은 Warning 30%·Critical 10%이며 Priority 데이터 모델과 할당량 알림에서 같은 값 사용.
 Settings의 권한 요청과 거부 안내는 이 스토어의 활성 설정을 함께 확인.
@@ -260,9 +261,12 @@ flowchart LR
     Watch --> Notifications
     Usage --> Reset[QuotaResetReminders]
     Usage --> Credit[CodexCreditExpiryReminders]
-    Claim[초기화권 사용 결과] --> Credit
+    Claim[Codex 초기화권 사용 결과] --> Credit
+    Usage --> ProviderCredit[ProviderCreditExpiryReminders]
+    Banked[Antigravity 초기화권 사용 결과] --> ProviderCredit
     Reset --> Scheduled[ScheduledReminders]
     Credit --> Scheduled
+    ProviderCredit --> Scheduled
 ```
 
 `QuotaNotificationEvaluator`는 계정·지표별 잔량, 사용 속도, 기간 종료 전 남은 할당량의 상태 변화 판정.
@@ -275,6 +279,11 @@ flowchart LR
 `CodexCreditExpiryReminders`는 조회한 사용자의 초기화권 만료 목록과 소비 영수증으로 예약 수량 판정.
 소비 영수증은 사용 요청에서 확인한 사용자·워크스페이스에 귀속.
 서버가 재전송한 요청을 이미 처리했다면 원래 인증으로 초기화권 목록을 다시 읽어 만료일별 예약 상한 갱신.
+`ProviderCreditExpiryReminders`는 Claude의 계정·조직별 보유 목록과 Antigravity의 현재 카드에서 확인한 보유 목록으로 만료 알림 예약.
+각 목록에서 같은 시각에 만료되는 초기화권은 묶어서 통지.
+Antigravity의 첫 사용이 성공하면 직전에 확인한 목록에서 한 회를 빼고 예약 갱신.
+응답이 불확실한 요청의 재시도가 성공하면 보유 목록을 다시 조회해 예약 갱신.
+같은 로그인에서 사용 전에 시작된 조회가 뒤늦게 끝나도 사용 직후 갱신한 예약 유지.
 `ScheduledReminders`는 각 종류의 미래 예약을 macOS 대기 목록과 대조하고 바뀐 예약만 추가·교체·취소.
 
 Reset Watch의 조회·응답 정규화·캐시는 기존 스토어가 소유.
