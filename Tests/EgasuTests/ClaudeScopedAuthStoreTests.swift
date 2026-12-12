@@ -240,6 +240,27 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
         XCTAssertEqual(http.requests.map(\.url.path), ["/api/oauth/profile", "/api/oauth/usage"])
     }
 
+    func testLoginRemovalRequiresConfirmedAbsenceOfOAuth() throws {
+        let path = "~/.claude/.credentials.json"
+        let files = FakeFiles([:])
+        let keychain = ServiceKeychain()
+        let auth = ClaudeAuthStore(environment: FakeEnvironment([:]), files: files, keychain: keychain)
+        let loggedOut = try ClaudeAccountLoginCredentials.replacingLogin(
+            in: #"{"claudeAiOauth":{"accessToken":"token"},"other":1}"#,
+            with: nil
+        )
+        for (text, removed) in [(loggedOut, true), ("{", false), (#"{"claudeAiOauth":{}}"#, false)] {
+            files.files[path] = text
+            keychain.values["service"] = text
+            keychain.currentUserValues["service"] = text
+            XCTAssertEqual(try auth.loginWasRemoved(.file), removed)
+            XCTAssertEqual(try auth.loginWasRemoved(.keychainCurrentUser(service: "service")), removed)
+            XCTAssertEqual(try auth.loginWasRemoved(.keychainLegacy(service: "service")), removed)
+        }
+        files.unreadablePaths.insert(path)
+        XCTAssertThrowsError(try auth.loginWasRemoved(.file))
+    }
+
     @MainActor
     func testRotatedLoginDuringHistoryScanKeepsTheSameAccountBinding() async {
         for identity in [claudeUsageTestIdentity(), #"{"oauthAccount":{"accountUuid":"account-a"}}"#] {
@@ -288,6 +309,8 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
             path: #"{"claudeAiOauth":{"accessToken":"original","expiresAt":4102444800000,"scopes":["user:profile"]}}"#,
             identityPath: claudeUsageTestIdentity(),
         ])
+        // 조직 없는 새 로그인은 이전 계정을 프로필에서만 확인한 경우와 대조.
+        if let identity, !identity.contains("organizationUuid") { files.files[identityPath] = nil }
         let auth = ClaudeAuthStore(
             environment: FakeEnvironment([:]),
             files: files,
@@ -299,7 +322,8 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
             headers: [:],
             body: Data(
                 #"""
-                {"five_hour":{"utilization":25},"cedar_ember":{"eligible":true,"grants":[
+                {"account":{"uuid":"account-a"},"organization":{"uuid":"test-org"},
+                 "five_hour":{"utilization":25},"cedar_ember":{"eligible":true,"grants":[
                   {"type":"full","paused":false,"resets_left":2,"ends_at":"2099-01-01T00:00:00Z"}
                 ]}}
                 """#.utf8

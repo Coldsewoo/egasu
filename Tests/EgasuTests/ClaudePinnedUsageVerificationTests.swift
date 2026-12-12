@@ -58,7 +58,7 @@ final class ClaudePinnedUsageVerificationTests: XCTestCase {
                 UsageTimerObservation.accountKey(family: "claude", identity: "acct-a|org-a")
             )
             var expectedPersisted = result
-            expectedPersisted.liveQuotaAccountKey = nil
+            expectedPersisted.liveQuotaIdentity = nil
             XCTAssertEqual(saved.lastGood, expectedPersisted)
             XCTAssertNotNil(saved.lastGood?.quotaObservedAt)
         }
