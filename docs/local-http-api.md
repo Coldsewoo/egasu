@@ -109,6 +109,7 @@ ID가 계정 하나를 가리켜도 클라이언트는 성공 응답을 배열�
 ```
 
 `kind`는 `consumption`(`used`) 또는 `balance`(`available`).
+Claude의 `rateLimitResets`와 Antigravity의 `bankedResets`에서 `available`은 지금 사용할 수 없는 초기화권도 포함한 보유 수량.
 진행률 리소스에는 `limit`과 `remaining` 포함.
 `limit`이 양수이면 `utilization`에 사용량을 한도로 나눈 값 반환.
 사용량이 한도를 넘으면 `utilization`은 1 초과 가능.
@@ -133,7 +134,7 @@ Antigravity는 잔여 비율에서 계산하므로 `used`·`remaining`이 정수
 
 | 프로바이더 | 리소스 키 |
 | --- | --- |
-| Claude | `session`, `weekly`, `sonnet`, `fable`, `extraUsage` |
+| Claude | `session`, `weekly`, `sonnet`, `fable`, `extraUsage`, `rateLimitResets` |
 | Codex | `session`, `weekly`, `monthly`, `spark`, `sparkWeekly`, `sparkMonthly`, `credits`, `creditValue`, `individualCredits`, `rateLimitResets` |
 | Cursor | `totalUsage`, `autoUsage`, `apiUsage`, `onDemand`, `requests`, `credits` |
 | Antigravity | `geminiSession`, `geminiWeekly`, `nonGeminiSession`, `nonGeminiWeekly`, `argonWeekly`, `bankedResets` |
