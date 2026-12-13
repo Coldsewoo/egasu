@@ -2,6 +2,34 @@
 
 This changelog starts with v0.8.0, the first release of this fork.
 
+## v1.1.5
+
+### New Features
+
+- 웹사이트 앱 미리보기에서 Claude의 초기화권 수량과 만료 시각을 종류별로 표시.
+  만료일을 알 수 없는 초기화권은 수량과 함께 **만료일 미확인**으로 표시.
+  [#363](https://github.com/kimchanhyung98/egasu/pull/363) by @kimchanhyung98
+
+### Bug Fixes
+
+- 앱과 가격표 게시 단계에서 음수 단가와 0 이하의 Fast 배율 등 잘못된 가격 정보 거부.
+  [#362](https://github.com/kimchanhyung98/egasu/pull/362) by @kimchanhyung98
+- 웹사이트의 Codex 초기화권 예시에서 남은 시간과 일본어 수량 표기를 수정.
+  Antigravity의 보관 수량은 사용 가능 수량과 구분.
+  미리보기의 자동 업데이트 확인은 기본으로 끄고 브라우저에 저장된 선택은 유지.
+  [#363](https://github.com/kimchanhyung98/egasu/pull/363) by @kimchanhyung98
+- 다른 폴더에서 개발 스크립트를 실행해도 스크립트가 있는 저장소의 Swift 패키지 빌드.
+  [#364](https://github.com/kimchanhyung98/egasu/pull/364) by @kimchanhyung98
+
+### Chores
+
+- 익명 사용량 공유를 켜면 PostHog 이벤트 전송에도 앱의 프록시 설정이 적용됨을 문서에 명시.
+  [#365](https://github.com/kimchanhyung98/egasu/pull/365) by @kimchanhyung98
+
+### Changelog
+
+**Full Changelog**: [v1.1.4...v1.1.5](https://github.com/kimchanhyung98/egasu/compare/7c7c878c9a3b2d85af5526a5ec6934ee83e35add...924e7bb7c7dfce9f3f33867682ed1aa8ddbdc5d1)
+
 ## v1.1.4
 
 ### Bug Fixes
