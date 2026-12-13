@@ -116,7 +116,7 @@ final class QuotaResetReminderLifecycleTests: XCTestCase {
         QuotaResetReminders.reminders(
             for: runtime.snapshot,
             descriptors: runtime.widgetDescriptors,
-            account: "Codex",
+            account: runtime.provider.displayName,
             now: now,
             accountIdentity: runtime.snapshot.liveQuotaAccountKey
         )
@@ -173,6 +173,61 @@ final class QuotaResetReminderLifecycleTests: XCTestCase {
         await action()
         await fulfillment(of: [removed], timeout: 3)
         center.didRemove = nil
+    }
+
+    func testClaudeLogoutPreventsCatalogFromRestoringPreviousWeeklyReminder() async throws {
+        let defaults = try makeDefaults()
+        let settings = NotificationSettingsStore(defaults: defaults)
+        settings.weeklyMonthlyResetReminders = true
+        let enablement = ProviderEnablementStore(defaults: defaults)
+        let identity = "account-a|organization-a"
+        let provider = ClaudeProvider()
+        let snapshot = ProviderSnapshot.make(
+            provider: provider.provider,
+            plan: nil,
+            lines: [
+                .progress(
+                    label: "Weekly",
+                    used: 25,
+                    limit: 100,
+                    format: .percent,
+                    resetsAt: now.addingTimeInterval(18 * 3600),
+                    periodDurationMs: MetricPeriod.weekMs
+                )
+            ],
+            refreshedAt: now,
+            liveQuotaObservedAt: now,
+            liveQuotaAccountKey: UsageTimerObservation.accountKey(family: "claude", identity: identity)
+        )
+        let runtime = TestProviderRuntime(
+            provider: provider.provider,
+            descriptors: provider.widgetDescriptors,
+            snapshot: snapshot
+        )
+        let store = WidgetDataStore(
+            registry: WidgetRegistry.from([runtime]),
+            providers: [runtime],
+            cache: ProviderSnapshotCache(userDefaults: defaults, persistsWrites: false),
+            defaults: defaults,
+            providerIdentityKeys: ["claude": identity]
+        )
+        await store.refresh(providerID: "claude", force: true)
+        let center = Center([:])
+        let observer = QuotaResetReminders(scheduler: center.scheduler(now: now), defaults: defaults)
+        let request = try XCTUnwrap(requests(for: runtime).first)
+        await waitForSubmission(of: request, in: center) {
+            observe(observer, store: store, settings: settings, enablement: enablement)
+        }
+        var signedOut = snapshot
+        signedOut.invalidateQuotaIdentity()
+        XCTAssertNil(QuotaResetReminders.accountIdentity(for: signedOut, catalogIdentity: identity))
+        await waitForRemoval(of: [request], in: center) {
+            observer.receivedSnapshot(signedOut)
+        }
+        expectPending([], in: center)
+        await waitForSubmission(of: request, in: center) {
+            observer.receivedSnapshot(snapshot)
+        }
     }
 
     func testRemovingLatestAliasKeepsNewestWindowsUntilRemainingCardRefreshes() async throws {

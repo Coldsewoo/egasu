@@ -15,9 +15,9 @@ final class CodexCreditExpiryReminderTests: XCTestCase {
         var capacity = Int.max
         init(_ now: Date) { self.now = now }
 
-        func scheduler() -> ScheduledReminders {
+        func scheduler(prefix: String = CodexCreditExpiryReminders.prefix) -> ScheduledReminders {
             ScheduledReminders(
-                prefix: CodexCreditExpiryReminders.prefix,
+                prefix: prefix,
                 now: { self.now },
                 pending: {
                     self.nextPendingRead?.fulfill()

@@ -29,6 +29,48 @@ final class AlertSettingsTests: XCTestCase {
         XCTAssertTrue(NotificationSettingsStore(defaults: defaults).useItOrLoseIt)
     }
 
+    func testClaudeAndAntigravityCreditExpirySettingsPersistIndependently() throws {
+        let suite = "EgasuTests.CreditExpirySettings.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = NotificationSettingsStore(defaults: defaults)
+        XCTAssertFalse(settings.claudeCreditExpiry)
+        XCTAssertFalse(settings.antigravityCreditExpiry)
+        XCTAssertFalse(settings.anyEnabled)
+
+        var changes = 0
+        var codexChanges = 0
+        settings.onProviderCreditExpiryChange = { changes += 1 }
+        settings.onCodexCreditExpiryChange = { codexChanges += 1 }
+        settings.claudeCreditExpiry = true
+        settings.claudeCreditExpiry = true
+        XCTAssertEqual(changes, 1)
+        XCTAssertTrue(settings.anyEnabled)
+        let claudeOnly = NotificationSettingsStore(defaults: defaults)
+        XCTAssertTrue(claudeOnly.claudeCreditExpiry)
+        XCTAssertFalse(claudeOnly.antigravityCreditExpiry)
+
+        settings.antigravityCreditExpiry = true
+        settings.antigravityCreditExpiry = true
+        settings.claudeCreditExpiry = false
+        XCTAssertEqual(changes, 3)
+        XCTAssertTrue(settings.anyEnabled)
+        let antigravityOnly = NotificationSettingsStore(defaults: defaults)
+        XCTAssertTrue(antigravityOnly.antigravityCreditExpiry)
+        XCTAssertFalse(antigravityOnly.claudeCreditExpiry)
+        XCTAssertFalse(antigravityOnly.antigravityResetWatch)
+        XCTAssertFalse(antigravityOnly.weeklyMonthlyResetReminders)
+        XCTAssertFalse(antigravityOnly.codexCreditExpiry)
+        XCTAssertEqual(codexChanges, 0)
+
+        settings.antigravityCreditExpiry = false
+        XCTAssertFalse(settings.anyEnabled)
+        XCTAssertFalse(NotificationSettingsStore(defaults: defaults).anyEnabled)
+        settings.codexCreditExpiry = true
+        XCTAssertEqual(changes, 4)
+        XCTAssertEqual(codexChanges, 1)
+    }
+
     func testBurningFastTitleMatchesSettingsInEveryLanguageAndKeepsTheSavedSwitch() throws {
         let suite = "EgasuTests.BurningFastTitle.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
