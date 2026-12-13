@@ -1,5 +1,5 @@
 {
-  "originHash" : "4f189530ecfcd9a484bb5d59ecd5c704f4ed81bab433f28486dd071ea7d6f7ad",
+  "originHash" : "1687748397a6646655de0a4f4ee830e679b665c37a4a3a2f0493208a456597fb",
   "pins" : [
     {
       "identity" : "keyboardshortcuts",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PostHog/posthog-ios.git",
       "state" : {
-        "revision" : "11c8613258bc9ee93fa6f80468620a523ea99516",
-        "version" : "4.2.7"
+        "revision" : "87e25119dc057e4aded4834d6807232567a815eb",
+        "version" : "4.5.3"
       }
     },
     {
