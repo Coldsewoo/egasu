@@ -51,6 +51,55 @@ final class CodexResetCreditFetchTests: XCTestCase {
         }
     }
 
+    func testDedicatedCountUsesTheTimeTheResetListArrived() async {
+        let provider = makeProvider(
+            resetCreditsBody: """
+                {"available_count":1,"credits":[{"expires_at":1800000001},{"expires_at":1800086400}]}
+                """,
+            receivedAt: Date(timeIntervalSince1970: 1_800_000_002)
+        )
+
+        let snapshot = await provider.refresh()
+
+        XCTAssertEqual(snapshot.liveQuotaObservedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(
+            snapshot.line(label: "Rate Limit Resets"),
+            .values(
+                label: "Rate Limit Resets",
+                values: [MetricValue(number: 1, kind: .count, label: "available")],
+                expiriesAt: [Date(timeIntervalSince1970: 1_800_086_400)]
+            )
+        )
+    }
+
+    func testUnavailableResetListKeepsTheUsageResponseTime() throws {
+        let usage = HTTPResponse(
+            statusCode: 200,
+            headers: [:],
+            body: Data(
+                """
+                {"rate_limit_reset_credits":{"available_count":1,"credits":[
+                  {"expires_at":1800000001},{"expires_at":1800086400}
+                ]}}
+                """.utf8
+            )
+        )
+        let mapped = try CodexUsageMapper.mapUsageResponse(
+            usage,
+            resetCredits: HTTPResponse(statusCode: 503, headers: [:], body: Data()),
+            resetCreditsObservedAt: Date(timeIntervalSince1970: 1_800_000_002),
+            now: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        XCTAssertTrue(
+            mapped.lines.contains(
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 1, kind: .count, label: "available")]
+                )
+            )
+        )
+    }
+
     func testZeroResetCreditCountRemainsSuccessful() async {
         await assertSuccessfulCount(resetCreditsBody: #"{"available_count":0}"#, count: 0)
     }
@@ -130,7 +179,7 @@ final class CodexResetCreditFetchTests: XCTestCase {
         )
     }
 
-    private func makeProvider(resetCreditsBody: String) -> CodexProvider {
+    private func makeProvider(resetCreditsBody: String, receivedAt: Date? = nil) -> CodexProvider {
         let http = RoutingHTTPClient { request in
             switch request.url {
             case CodexUsageClient.usageURL:
@@ -160,7 +209,12 @@ final class CodexResetCreditFetchTests: XCTestCase {
             usageClient: CodexUsageClient(http: http),
             logUsageScanner: CodexLogFixture.scanner(home: nil),
             includeSharedUsage: false,
-            now: { Date(timeIntervalSince1970: 1_800_000_000) },
+            now: {
+                if let receivedAt, http.requests.contains(where: { $0.url == CodexUsageClient.resetCreditsURL }) {
+                    return receivedAt
+                }
+                return Date(timeIntervalSince1970: 1_800_000_000)
+            },
             pricing: { TestPricing.bundled }
         )
     }

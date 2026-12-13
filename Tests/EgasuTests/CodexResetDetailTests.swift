@@ -163,6 +163,40 @@ final class CodexResetDetailTests: XCTestCase {
         XCTAssertFalse(window.isKeyWindow, "테스트 창은 사용자 입력 포커스를 가져가지 않음")
     }
 
+    func testRetryConfirmedAtExpiryKeepsTheSubmittedRequestID() async throws {
+        let expiry = now.addingTimeInterval(60)
+        var current = now
+        var requests: [String] = []
+        let detail = RateLimitResetsDetail(
+            count: 1,
+            expiries: [expiry],
+            onHoverChange: { _ in },
+            openedExplicitly: true,
+            now: { current },
+            claimBinding: try claimBinding(),
+            claim: { date, id in
+                XCTAssertEqual(date, expiry)
+                requests.append(id)
+                return .failed
+            }
+        )
+        let (_, host) = show(detail)
+
+        for attempt in 1...2 {
+            try await waitUntil {
+                !self.buttons(in: host).isEmpty && self.button(named: L10n.dashboard("Reset"), in: host) == nil
+            }
+            let use = try XCTUnwrap(buttons(in: host).first)
+            XCTAssertTrue(use.accessibilityPerformPress?() == true)
+            try await waitUntil { self.button(named: L10n.dashboard("Reset"), in: host) != nil }
+            let reset = try XCTUnwrap(button(named: L10n.dashboard("Reset"), in: host))
+            if attempt == 2 { current = expiry }
+            XCTAssertTrue(reset.accessibilityPerformPress?() == true)
+            try await waitUntil { requests.count == attempt }
+        }
+        XCTAssertEqual(requests.first, requests.last)
+    }
+
     func testHoverDetailsKeepResetActionsHiddenUntilThePointerReachesARow() throws {
         let detail = RateLimitResetsDetail(
             count: 1,
