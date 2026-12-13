@@ -9,7 +9,7 @@ enum LocalLimitsAPI {
     static func encode(providerIDs: [String], state: LocalUsageAPI.State) -> Data {
         var providers: [String: WireProvider] = [:]
         for providerID in providerIDs {
-            guard let snapshot = state.snapshots[providerID] else { continue }
+            guard let snapshot = state.snapshotForResponse(providerID) else { continue }
             let descriptors = state.limitDescriptors[providerID] ?? []
             let value = WireProvider(
                 snapshot: snapshot,

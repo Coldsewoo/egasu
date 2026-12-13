@@ -17,6 +17,7 @@ egasu codex --force   # 공유 프로바이더 엔진으로 새로 고침 후 �
 
 CLI와 앱은 프로바이더 조회·인증·가격 계산·캐시 처리를 공유.
 일반 조회는 일반 사용량 5분·Claude 15분 이내의 스냅샷을 재사용하고, 없거나 오래된 것만 새로 고침.
+캐시를 재사용해도 Claude·Codex·Antigravity의 초기화권 수량과 만료 목록에서 응답 생성 시각까지 만료된 초기화권 제외.
 OpenCode는 현재 터미널의 `OPENCODE_AUTH_CONTENT` 또는 `auth.json`에서 Go 키를 확인하고, 키가 없으면 `OPENCODE_GO_API_KEY`로 조회.
 이전 실행에서 저장한 OpenCode 한도는 앱과 CLI 모두 재조회.
 Claude 계정 신원을 확인할 수 없으면 유효 기간 안의 캐시도 재사용하지 않고 새 조회의 확인 실패를 표시.

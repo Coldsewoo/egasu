@@ -340,6 +340,60 @@ final class LocalLimitsAPITests: XCTestCase {
     }
 
     @MainActor
+    func testBothRoutesExcludeExpiredResetsAndKeepUndatedResetsWithoutMutatingTheSnapshot() throws {
+        let future = generatedAt.addingTimeInterval(60)
+        let runtimes: [any ProviderRuntime] = [ClaudeProvider(), CodexProvider(), AntigravityProvider()]
+        for runtime in runtimes {
+            let id = runtime.provider.id
+            let key = id == "antigravity" ? "bankedResets" : "rateLimitResets"
+            let label = id == "antigravity" ? "Banked Resets" : "Rate Limit Resets"
+            let line = MetricLine.values(
+                label: label,
+                values: [MetricValue(number: 4, kind: .count, label: "available")],
+                expiriesAt: [generatedAt.addingTimeInterval(-1), generatedAt, future]
+            )
+            let snapshot = ProviderSnapshot.make(
+                provider: runtime.provider,
+                plan: nil,
+                lines: [line],
+                refreshedAt: fetchedAt
+            )
+            let state = LocalUsageAPI.State(
+                enabledOrderedIDs: [id],
+                knownIDs: [id],
+                snapshots: [id: snapshot],
+                limitDescriptors: [id: runtime.widgetDescriptors],
+                generatedAt: generatedAt
+            )
+
+            let root = try json(LocalUsageAPI.respond(method: "GET", path: "/v1/limits/\(id)", state: state).body)
+            let providers = try XCTUnwrap(root["providers"] as? [String: [String: Any]])
+            let resources = try XCTUnwrap(providers[id]?["resources"] as? [String: [String: Any]])
+            XCTAssertEqual(resources[key]?["available"] as? Double, 2, id)
+            XCTAssertEqual(resources[key]?["expiresAt"] as? [String], [EgasuISO8601.string(from: future)], id)
+            XCTAssertEqual(providers[id]?["fetchedAt"] as? String, EgasuISO8601.string(from: fetchedAt), id)
+            XCTAssertEqual(providers[id]?["stale"] as? Bool, false, id)
+
+            let body = try XCTUnwrap(LocalUsageAPI.respond(method: "GET", path: "/v1/usage", state: state).body)
+            let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [[String: Any]])
+            let lines = try XCTUnwrap(legacy.first?["lines"] as? [[String: Any]])
+            XCTAssertEqual(lines.first?["value"] as? String, "2 available", id)
+            XCTAssertEqual(lines.first?["resetsAt"] as? String, EgasuISO8601.string(from: future), id)
+            XCTAssertEqual(state.snapshots[id]?.lines, [line], id)
+        }
+    }
+
+    @MainActor
+    func testCachedBulkBankedResetsAreOmittedOnceTheRemainingCountIsUnknown() throws {
+        let line = MetricLine.values(
+            label: "Banked Resets",
+            values: [MetricValue(number: 10_001, kind: .count, label: "available")],
+            expiriesAt: [generatedAt]
+        )
+        XCTAssertNil(try exportedResources(AntigravityProvider(), line: line)["bankedResets"])
+    }
+
+    @MainActor
     func testAntigravityBankedResetsExportOnlyTheCount() throws {
         let line = AntigravityBankedResetParser.line(for: [
             AntigravityBankedReset(

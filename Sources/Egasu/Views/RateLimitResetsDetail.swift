@@ -14,6 +14,7 @@ struct RateLimitResetsDetail: View {
     var onPinChange: ((Bool) -> Void)?
     var onClaimResult: (() -> Void)?
     var openedExplicitly = false
+    var now: () -> Date = Date.init
     var claimBinding: CodexResetClaimBinding?
     /// 지정 만료 시각의 credit을 주어진 idempotency key로 claim — `nil`이면 timeline이 read-only.
     var claim: ((_ expiry: Date, _ redeemRequestID: String) async -> ResetClaimOutcome)?
@@ -50,7 +51,7 @@ struct RateLimitResetsDetail: View {
                 claimingRow().transition(.opacity)
             }
             if let claudeCredits, !claudeCredits.isEmpty {
-                ForEach(Self.claudeSections(claudeCredits)) { section in
+                ForEach(Self.claudeSections(claudeCredits, now: now())) { section in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(section.title).font(.system(size: 11, weight: .medium))
                         timeline(section.entries)
@@ -66,7 +67,7 @@ struct RateLimitResetsDetail: View {
                     }
                 }
             } else {
-                switch Self.content(count: count, expiries: expiries) {
+                switch Self.content(count: count, expiries: expiries, now: now()) {
                 case .timeline(let entries, let unknownCount):
                     timeline(entries)
                     if unknownCount > 0, !showDetachedClaim {
@@ -320,7 +321,7 @@ struct RateLimitResetsDetail: View {
     private static let flowAnimation: Animation = .snappy(duration: 0.25)
 
     private func beginConfirm(_ date: Date) {
-        guard let claimBinding, let claim, !claimInProgress, expiries.contains(date) else { return }
+        guard let claimBinding, let claim, !claimInProgress, date > now(), expiries.contains(date) else { return }
         let redeemRequestID = redeemRequestIDs[date] ?? UUID().uuidString
         redeemRequestIDs[date] = redeemRequestID
         withAnimation(Self.flowAnimation) {

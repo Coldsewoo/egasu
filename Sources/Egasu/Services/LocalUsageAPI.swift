@@ -16,6 +16,33 @@ enum LocalUsageAPI {
         var errors: [String: String] = [:]
         var generatedAt = Date()
 
+        /// 원본 캐시를 유지하고 CLI와 두 HTTP 응답에 같은 시각의 초기화권 잔량 적용.
+        func snapshotForResponse(_ providerID: String) -> ProviderSnapshot? {
+            guard var snapshot = snapshots[providerID] else { return nil }
+            for descriptor in limitDescriptors[providerID] ?? [] where descriptor.sample.showsResetExpiries {
+                guard let index = snapshot.lines.firstIndex(where: { $0.label == descriptor.metricLabel }),
+                    case .values(let label, _, let color, let expiries, _, _) = snapshot.lines[index],
+                    !expiries.isEmpty
+                else { continue }
+                let current = WidgetDataResolver.resolve(
+                    descriptor,
+                    snapshot: snapshot,
+                    codexResetWatch: .init()
+                ).presented(at: generatedAt)
+                if current.hasData {
+                    snapshot.lines[index] = .values(
+                        label: label,
+                        values: current.values,
+                        colorHex: color,
+                        expiriesAt: current.expiriesAt
+                    )
+                } else {
+                    snapshot.lines.remove(at: index)
+                }
+            }
+            return snapshot
+        }
+
         /// 요청 token이 지칭하는 모든 known 카드 — 정확한 카드 id, 또는 family 전체를 지칭하는 family id.
         /// 의도된 pure string 매칭 — 로그인 계정·enablement 등 runtime 상태 비의존. 정렬 출력, 빈 결과는 404.
         func matchingCardIDs(for token: String) -> [String] {
@@ -82,7 +109,7 @@ enum LocalUsageAPI {
 
         case (2, "v1", "usage"):
             guard method == "GET" else { return error(405, "method_not_allowed") }
-            let snapshots = state.enabledOrderedIDs.compactMap { state.snapshots[$0] }
+            let snapshots = state.enabledOrderedIDs.compactMap(state.snapshotForResponse)
             return Response(status: 200, body: encode(snapshots.map(WireSnapshot.init)))
 
         case (3, "v1", "usage"):
@@ -90,7 +117,7 @@ enum LocalUsageAPI {
             // `/v1/limits/:token`과 동일 매칭, collection 라우트와 동일한 항상-배열 shape — 매칭에 데이터 없으면 `[]`.
             let providerIDs = state.matchingCardIDs(for: segments[2])
             guard !providerIDs.isEmpty else { return error(404, "provider_not_found") }
-            let snapshots = providerIDs.compactMap { state.snapshots[$0] }
+            let snapshots = providerIDs.compactMap(state.snapshotForResponse)
             return Response(status: 200, body: encode(snapshots.map(WireSnapshot.init)))
 
         default:

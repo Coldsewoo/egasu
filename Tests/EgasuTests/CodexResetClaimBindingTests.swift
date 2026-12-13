@@ -241,7 +241,8 @@ final class CodexResetClaimBindingTests: XCTestCase {
                 XCTAssertEqual(source, original.source)
                 loads += 1
                 return loads == 1 ? original : rotated
-            }
+            },
+            now: { expiry.addingTimeInterval(-3600) }
         )
 
         let outcome = await service.claim(creditExpiringAt: expiry, redeemRequestID: "rotation", binding: binding)
@@ -251,6 +252,7 @@ final class CodexResetClaimBindingTests: XCTestCase {
     }
 
     func testOpaqueAccessTokenChangeDuringCreditFetchNeverConsumesWithAnUnchangedIDToken() async throws {
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
         for accountID in [nil, "account-A"] as [String?] {
             let original = CodexAuthState(
                 auth: CodexAuth(
@@ -285,11 +287,12 @@ final class CodexResetClaimBindingTests: XCTestCase {
                     XCTAssertEqual(source, original.source)
                     loads += 1
                     return loads == 1 ? original : changed
-                }
+                },
+                now: { expiry.addingTimeInterval(-3600) }
             )
 
             let outcome = await service.claim(
-                creditExpiringAt: Date(timeIntervalSince1970: 1_800_000_000),
+                creditExpiringAt: expiry,
                 redeemRequestID: "opaque-change",
                 binding: binding
             )

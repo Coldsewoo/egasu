@@ -35,7 +35,13 @@ final class CodexCreditExpiryReminders {
             observedAt = quotaObservedAt ?? snapshot.refreshedAt
             if case .values(_, let values, _, let dates, _, _) = snapshot.line(label: "Rate Limit Resets") {
                 count = values.first.flatMap { Int(exactly: $0.number) }
-                expiries = dates.sorted()
+                expiries =
+                    CodexUsageMapper.consistentResetCredits(
+                        dates.sorted(),
+                        count: count ?? 0,
+                        observedAt: quotaObservedAt,
+                        expiry: { $0 }
+                    ) ?? []
             } else {
                 count = nil
                 expiries = []
@@ -231,7 +237,7 @@ final class CodexCreditExpiryReminders {
             return Observation(inventory: inventory, undatedCount: count - knownCount, remaining: remaining)
         }
 
-        let known = inventory.expiries.filter { $0 > now }.prefix(count)
+        let known = inventory.expiries.filter { $0 > now }
         let dates = Dictionary(grouping: known, by: { floor($0.timeIntervalSince1970) })
         var remaining: [TimeInterval: Int] = [:]
         for (second, expiries) in dates {

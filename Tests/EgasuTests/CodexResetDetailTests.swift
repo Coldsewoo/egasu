@@ -8,6 +8,24 @@ import XCTest
 final class CodexResetDetailTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testExcessCreditsOnlyExposeDatesThatAgreeWithTheReportedCount() throws {
+        let active = try codexResetData(
+            #"{"available_count":1,"credits":[{"expires_at":1799999999},{"expires_at":1800086400}]}"#
+        ).presented(at: now)
+        XCTAssertEqual(active.resetCreditCount, 1)
+        XCTAssertEqual(active.expiriesAt, [now.addingTimeInterval(86_400)])
+
+        let ambiguous = try codexResetData(
+            #"{"available_count":1,"credits":[{"expires_at":1800043200},{"expires_at":1800086400}]}"#
+        )
+        XCTAssertEqual(ambiguous.resetCreditCount, 1)
+        XCTAssertTrue(ambiguous.expiriesAt.isEmpty)
+
+        let empty = try codexResetData(#"{"available_count":0,"credits":[{"expires_at":1800086400}]}"#)
+        XCTAssertEqual(empty.resetCreditCount, 0)
+        XCTAssertTrue(empty.expiriesAt.isEmpty)
+    }
+
     func testGroupsCreditsWithTheSameExpiry() throws {
         let data = try codexResetData(
             """
@@ -49,6 +67,11 @@ final class CodexResetDetailTests: XCTestCase {
         }
         XCTAssertEqual(entries.map(\.quantity), [1])
         XCTAssertEqual(unknownCount, 2)
+        let active = data.presented(at: now.addingTimeInterval(86_400))
+        XCTAssertEqual(active.resetCreditCount, 2)
+        XCTAssertEqual(active.unboundedDetail, L10n.metrics("%@ available", "2"))
+        XCTAssertTrue(active.expiriesAt.isEmpty)
+        XCTAssertEqual(active.presented(at: now.addingTimeInterval(90_000)).resetCreditCount, 2)
     }
 
     func testDisplaysReportedCountWhenReplacementHasTheSameExpiry() throws {
@@ -138,6 +161,40 @@ final class CodexResetDetailTests: XCTestCase {
         XCTAssertNil(button(named: L10n.dashboard("Reset"), in: host), "Nothing to reset 결과 뒤에는 재사용 차단")
         XCTAssertEqual(claims, 1)
         XCTAssertFalse(window.isKeyWindow, "테스트 창은 사용자 입력 포커스를 가져가지 않음")
+    }
+
+    func testRetryConfirmedAtExpiryKeepsTheSubmittedRequestID() async throws {
+        let expiry = now.addingTimeInterval(60)
+        var current = now
+        var requests: [String] = []
+        let detail = RateLimitResetsDetail(
+            count: 1,
+            expiries: [expiry],
+            onHoverChange: { _ in },
+            openedExplicitly: true,
+            now: { current },
+            claimBinding: try claimBinding(),
+            claim: { date, id in
+                XCTAssertEqual(date, expiry)
+                requests.append(id)
+                return .failed
+            }
+        )
+        let (_, host) = show(detail)
+
+        for attempt in 1...2 {
+            try await waitUntil {
+                !self.buttons(in: host).isEmpty && self.button(named: L10n.dashboard("Reset"), in: host) == nil
+            }
+            let use = try XCTUnwrap(buttons(in: host).first)
+            XCTAssertTrue(use.accessibilityPerformPress?() == true)
+            try await waitUntil { self.button(named: L10n.dashboard("Reset"), in: host) != nil }
+            let reset = try XCTUnwrap(button(named: L10n.dashboard("Reset"), in: host))
+            if attempt == 2 { current = expiry }
+            XCTAssertTrue(reset.accessibilityPerformPress?() == true)
+            try await waitUntil { requests.count == attempt }
+        }
+        XCTAssertEqual(requests.first, requests.last)
     }
 
     func testHoverDetailsKeepResetActionsHiddenUntilThePointerReachesARow() throws {

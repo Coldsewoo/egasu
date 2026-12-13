@@ -206,7 +206,11 @@ final class AccountSnapshotUsageTests: XCTestCase {
                     )
                 )
             )
-            let outcome = await service.claim(creditExpiringAt: Date(), redeemRequestID: "fixture", binding: binding)
+            let outcome = await service.claim(
+                creditExpiringAt: Date.now.addingTimeInterval(3600),
+                redeemRequestID: "fixture",
+                binding: binding
+            )
 
             let readSucceeded = category == .notAvailable
             XCTAssertEqual(outcome, readSucceeded ? .noCredit : .failed)
