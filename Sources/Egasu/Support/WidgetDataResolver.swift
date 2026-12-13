@@ -50,6 +50,13 @@ enum WidgetDataResolver {
                 result.claudeResetCredits = snapshot.claudeResetCredits
             } else if metricID == "codex.rateLimitResets" {
                 result.codexResetClaimBinding = snapshot.codexResetClaimBinding
+                result.expiriesAt =
+                    CodexUsageMapper.consistentResetCredits(
+                        data.expiriesAt,
+                        count: data.resetCreditCount,
+                        observedAt: snapshot.liveQuotaObservedAt ?? snapshot.quotaObservedAt,
+                        expiry: { $0 }
+                    ) ?? []
             }
             if descriptor.metricLabel == AntigravityBankedResetParser.metricLabel {
                 result.antigravityBankedResets = snapshot.antigravityBankedResets

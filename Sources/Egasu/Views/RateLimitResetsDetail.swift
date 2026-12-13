@@ -320,7 +320,7 @@ struct RateLimitResetsDetail: View {
     private static let flowAnimation: Animation = .snappy(duration: 0.25)
 
     private func beginConfirm(_ date: Date) {
-        guard let claimBinding, let claim, !claimInProgress, expiries.contains(date) else { return }
+        guard let claimBinding, let claim, !claimInProgress, date > Date(), expiries.contains(date) else { return }
         let redeemRequestID = redeemRequestIDs[date] ?? UUID().uuidString
         redeemRequestIDs[date] = redeemRequestID
         withAnimation(Self.flowAnimation) {
@@ -349,6 +349,7 @@ struct RateLimitResetsDetail: View {
             confirmation.binding == claimBinding,
             claimingExpiry == nil
         else { return }
+        guard date > Date() else { return cancelConfirm() }
         let claimID = UUID()
         withAnimation(Self.flowAnimation) {
             self.confirmation = nil

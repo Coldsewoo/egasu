@@ -95,7 +95,7 @@ enum CodexUsageMapper {
         if let line = individualCreditLimit(body, now: now) { lines.append(line) }
 
         // On-demand reset credit은 Credits 앞에 표시 — count는 raw 전달(menu-bar tile과 동일 숫자), 각 credit의 expiry는 `expiriesAt`로 hover tooltip에 노출.
-        if let resets = readResetCredits(body: body, resetCredits: resetCredits) {
+        if let resets = readResetCredits(body: body, resetCredits: resetCredits, now: now) {
             lines.append(
                 .values(
                     label: "Rate Limit Resets",
@@ -368,15 +368,14 @@ enum CodexUsageMapper {
     /// per-credit expiry를 유일하게 제공하는 전용 `/rate-limit-reset-credits` payload 우선, 없으면 usage body의 count-only object로 fallback. 비numeric count는 row 전체 skip.
     static func readResetCredits(
         body: [String: Any],
-        resetCredits: HTTPResponse?
+        resetCredits: HTTPResponse?,
+        now: Date = Date()
     ) -> (count: Int, expiries: [Date])? {
         guard let source = resetCreditsSource(body: body, resetCredits: resetCredits),
-            let count = ProviderParse.number(source["available_count"]), count >= 0,
-            let available = Int(exactly: count.rounded(.down))
-        else {
-            return nil
-        }
-        return (available, availableExpiries(in: source["credits"]))
+            let count = resetCreditCount(in: source)
+        else { return nil }
+        let credits = availableResetCredits(in: source, at: now)
+        return (count, credits?.compactMap(\.expiry).sorted() ?? [])
     }
 
     /// 초기화권 개수·만료 출처 — 전용 응답이 정상이며 개수가 비음수 정수 범위이면 우선, 아니면 사용량 본문.
@@ -394,24 +393,40 @@ enum CodexUsageMapper {
     static func resetCreditsPayload(_ response: HTTPResponse) -> [String: Any]? {
         guard (200..<300).contains(response.statusCode),
             let body = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any],
-            let count = ProviderParse.number(body["available_count"]), count >= 0,
-            Int(exactly: count.rounded(.down)) != nil
+            resetCreditCount(in: body) != nil
         else { return nil }
         return body
     }
 
-    /// Still-available credit들의 `expires_at` (soonest-first). `status`는 upstream optional — 명시적 non-available("consumed"/"expired")만 제외, status 없는 credit은 유지.
-    /// `== "available"` hard filter는 status 생략 응답에서 expiry 목록(tooltip + 24h 경고) 전체를 비움. `expires_at`은 ISO-8601 문자열 또는 epoch 숫자로 파싱.
-    private static func availableExpiries(in value: Any?) -> [Date] {
-        guard let credits = value as? [[String: Any]] else { return [] }
-        return
-            credits
-            .filter { credit in
-                guard let status = credit["status"] as? String else { return true }
-                return status == "available"
-            }
-            .compactMap { parseExpiry($0["expires_at"]) }
-            .sorted()
+    private static func resetCreditCount(in body: [String: Any]) -> Int? {
+        guard let count = ProviderParse.number(body["available_count"]), count >= 0 else { return nil }
+        return Int(exactly: count.rounded(.down))
+    }
+
+    /// 상태가 없는 권도 후보에 포함. 사용 직전 조회는 수량이 생략된 목록도 허용.
+    static func availableResetCredits(in body: [String: Any], at date: Date) -> [(expiry: Date?, id: String?)]? {
+        let count = resetCreditCount(in: body)
+        if count == 0 { return [] }
+        guard body["available_count"] == nil || count != nil, let credits = body["credits"] as? [[String: Any]]
+        else { return nil }
+        guard credits.allSatisfy({ $0["status"] == nil || $0["status"] is String }) else { return nil }
+        let available = credits.filter { ($0["status"] as? String ?? "available") == "available" }
+            .map { (expiry: parseExpiry($0["expires_at"]), id: $0["id"] as? String) }
+        guard let count else { return available }
+        return consistentResetCredits(available, count: count, observedAt: date, expiry: \.expiry)
+    }
+
+    /// 보유량을 초과한 목록은 관측 당시 이미 만료된 권만 제외. 그래도 초과하면 남은 권을 추정하지 않음.
+    static func consistentResetCredits<Credit>(
+        _ credits: [Credit],
+        count: Int,
+        observedAt: Date?,
+        expiry: (Credit) -> Date?
+    ) -> [Credit]? {
+        guard credits.count > count else { return credits }
+        guard let observedAt else { return nil }
+        let active = credits.filter { (expiry($0) ?? .distantFuture) > observedAt }
+        return active.count <= count ? active : nil
     }
 
     private static func parseExpiry(_ value: Any?) -> Date? {

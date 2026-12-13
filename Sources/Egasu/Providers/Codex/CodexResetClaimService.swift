@@ -16,10 +16,12 @@ final class CodexResetClaimService {
         let expiry: Date
         let creditID: String
         let remainingAtExpiry: Int?
+        // 최초 POST 전에는 표시 시각과 실제 만료 시각 중 이른 값. 전송 후에는 같은 요청의 재시도만 허용.
+        var firstConsumeDeadline: Date?
     }
 
     enum CreditSelection: Equatable {
-        case available(id: String, remaining: Int?)
+        case available(id: String, expiry: Date, remaining: Int?)
         case unavailable
         case emptyInventory
         case unknown
@@ -41,6 +43,7 @@ final class CodexResetClaimService {
 
     private let usageClient: CodexUsageClient
     private let credentialLoader: (CodexAuthState.Source, Bool) async throws -> CodexAuthState?
+    private let now: () -> Date
     private let isCurrent: () -> Bool
     private let refreshAfterClaim: (CodexResetClaimBinding) async -> Void
     private let workQueue: BackgroundWorkQueue
@@ -50,6 +53,7 @@ final class CodexResetClaimService {
     init(
         usageClient: CodexUsageClient,
         credentialLoader: @escaping (CodexAuthState.Source, Bool) async throws -> CodexAuthState?,
+        now: @escaping () -> Date = Date.init,
         requestState: RequestState = RequestState(),
         isCurrent: @escaping () -> Bool = { true },
         refreshAfterClaim: @escaping (CodexResetClaimBinding) async -> Void = { _ in },
@@ -57,6 +61,7 @@ final class CodexResetClaimService {
     ) {
         self.usageClient = usageClient
         self.credentialLoader = credentialLoader
+        self.now = now
         self.requestState = requestState
         self.isCurrent = isCurrent
         self.refreshAfterClaim = refreshAfterClaim
@@ -90,6 +95,7 @@ final class CodexResetClaimService {
                     }
                 }
             },
+            now: authStore.now,
             requestState: requestState,
             isCurrent: isCurrent,
             refreshAfterClaim: refreshAfterClaim,
@@ -108,18 +114,20 @@ final class CodexResetClaimService {
         defer { requestState.activeRequestIDs.remove(redeemRequestID) }
         guard let ticket = await workQueue.acquire("reset-credit") else { return .failed }
         defer { workQueue.finish(ticket) }
-        if let previous = requestState.matchedCredits[redeemRequestID],
-            previous.binding != binding || previous.expiry != expiry
-        {
+        let previous = requestState.matchedCredits[redeemRequestID]
+        if let previous, previous.binding != binding || previous.expiry != expiry {
             return bindingFailure()
         }
+        let deadline = previous == nil ? expiry : previous?.firstConsumeDeadline
+        if let deadline, deadline <= now() { return .noCredit }
         guard let initial = await loadCredential(for: binding, allowInteraction: true) else { return .failed }
 
-        let creditID: String
+        let matched: MatchedCredit
         var confirmedExpiries: [Date]?
-        if let previous = requestState.matchedCredits[redeemRequestID] {
-            creditID = previous.creditID
+        if let previous {
+            matched = previous
         } else {
+            guard expiry > now() else { return .noCredit }
             let list: HTTPResponse
             do {
                 list = try await usageClient.fetchResetCredits(
@@ -141,7 +149,8 @@ final class CodexResetClaimService {
             else {
                 return responseFailure(list, context: "credit list")
             }
-            let selection = Self.creditSelection(in: body, expiringAt: expiry)
+            let observedAt = now()
+            let selection = Self.creditSelection(in: body, expiringAt: expiry, now: observedAt)
             switch selection {
             case .unknown:
                 return responseFailure(list, context: "credit list")
@@ -154,33 +163,36 @@ final class CodexResetClaimService {
                 AppDiagnostics.record(.resetClaim, result: .success, category: .notAvailable, providerID: "codex")
                 await refreshIfBound(to: binding, ticket: ticket)
                 return .noCredit
-            case .available(let id, let remaining):
-                creditID = id
-                if remaining != nil, var available = Self.availableCredits(in: body),
+            case .available(let id, let actualExpiry, let remaining):
+                if remaining != nil, var available = CodexUsageMapper.availableResetCredits(in: body, at: observedAt),
                     ProviderParse.number(body["available_count"]) == Double(available.count),
                     let index = available.firstIndex(where: { $0.id == id })
                 {
                     available.remove(at: index)
                     confirmedExpiries = available.compactMap(\.expiry)
                 }
-                requestState.matchedCredits[redeemRequestID] = MatchedCredit(
+                matched = MatchedCredit(
                     binding: binding,
                     expiry: expiry,
                     creditID: id,
-                    remainingAtExpiry: remaining
+                    remainingAtExpiry: remaining,
+                    firstConsumeDeadline: min(expiry, actualExpiry)
                 )
+                requestState.matchedCredits[redeemRequestID] = matched
             }
         }
 
         // GET 대기 중의 재로그인·로그아웃 확인. 같은 출처·주체의 정상 토큰 회전만 허용.
         guard let current = await loadCredential(for: binding, allowInteraction: false), !Task.isCancelled, isCurrent()
         else { return .failed }
+        if let deadline = matched.firstConsumeDeadline, deadline <= now() { return .noCredit }
+        requestState.matchedCredits[redeemRequestID]?.firstConsumeDeadline = nil
         let response: HTTPResponse
         do {
             response = try await usageClient.consumeResetCredit(
                 accessToken: current.auth.tokens!.accessToken!,
                 accountID: current.auth.tokens?.accountID,
-                creditID: creditID,
+                creditID: matched.creditID,
                 redeemRequestID: redeemRequestID
             )
         } catch {
@@ -201,9 +213,7 @@ final class CodexResetClaimService {
             category: outcome == .success ? nil : .notAvailable,
             providerID: "codex"
         )
-        if outcome == .success || outcome == .noCredit, let matched = requestState.matchedCredits[redeemRequestID],
-            let onUnavailable
-        {
+        if outcome == .success || outcome == .noCredit, let onUnavailable {
             if result.alreadyRedeemed, matched.binding.verifiedAccountKey != nil {
                 let expiries = await remainingExpiries(afterReplay: matched)
                 onUnavailable(.replayed(matched, confirmedExpiries: expiries))
@@ -243,7 +253,8 @@ final class CodexResetClaimService {
                 )
                 return nil
             }
-            guard let body = ProviderParse.jsonObject(response.body), let available = Self.availableCredits(in: body),
+            guard let body = ProviderParse.jsonObject(response.body),
+                let available = CodexUsageMapper.availableResetCredits(in: body, at: now()),
                 ProviderParse.number(body["available_count"]) == Double(available.count),
                 !available.contains(where: { $0.id == credit.creditID })
             else {
@@ -340,8 +351,9 @@ final class CodexResetClaimService {
     }
 
     /// 같은 초의 권 중 원래 만료 시각 우선. 목록이 불완전하면 부재를 확정하지 않음.
-    static func creditSelection(in body: [String: Any], expiringAt expiry: Date) -> CreditSelection {
-        guard let available = availableCredits(in: body) else { return .unknown }
+    static func creditSelection(in body: [String: Any], expiringAt expiry: Date, now: Date = Date()) -> CreditSelection
+    {
+        guard let available = CodexUsageMapper.availableResetCredits(in: body, at: now) else { return .unknown }
         if available.isEmpty, ProviderParse.number(body["available_count"]) == 0 { return .emptyInventory }
         let dated = available.compactMap { credit in credit.expiry.map { (expiry: $0, id: credit.id) } }
         let countMatches = body["available_count"].map { ProviderParse.number($0) == Double(available.count) } ?? true
@@ -349,18 +361,13 @@ final class CodexResetClaimService {
         let second = floor(expiry.timeIntervalSince1970)
         let matching = dated.filter { floor($0.expiry.timeIntervalSince1970) == second }
         let exact = matching.first { $0.expiry == expiry && $0.id != nil }
-        if let id = exact?.id ?? matching.compactMap(\.id).first {
-            return .available(id: id, remaining: complete ? matching.count - 1 : nil)
+        if let selected = exact ?? matching.first(where: { $0.id != nil }), let id = selected.id {
+            guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                available.count(where: { $0.id == id }) == 1
+            else { return .unknown }
+            return .available(id: id, expiry: selected.expiry, remaining: complete ? matching.count - 1 : nil)
         }
         return matching.isEmpty && complete ? .unavailable : .unknown
-    }
-
-    private static func availableCredits(in body: [String: Any]) -> [(expiry: Date?, id: String?)]? {
-        guard let credits = body["credits"] as? [[String: Any]] else {
-            return body["credits"] == nil && ProviderParse.number(body["available_count"]) == 0 ? [] : nil
-        }
-        return credits.filter { ($0["status"] as? String ?? "available") == "available" }
-            .map { (parseExpiry($0["expires_at"]), $0["id"] as? String) }
     }
 
     /// Consume 응답 → popover outcome. protocol code 4종 모두 HTTP 200으로 도착(outcome은 body의 `code`) — non-2xx·미인식 code는 `.failed`.
@@ -382,15 +389,5 @@ final class CodexResetClaimService {
         case "no_credit": return (.noCredit, false)
         default: return (.failed, false)
         }
-    }
-
-    private static func parseExpiry(_ value: Any?) -> Date? {
-        if let string = value as? String, let date = EgasuISO8601.date(from: string) {
-            return date
-        }
-        if let seconds = ProviderParse.number(value) {
-            return Date(timeIntervalSince1970: seconds)
-        }
-        return nil
     }
 }

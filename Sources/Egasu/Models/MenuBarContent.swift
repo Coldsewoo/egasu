@@ -40,7 +40,7 @@ struct MenuBarContent: Equatable {
     let items: [Item]
     var overflow = 0
     var updateAvailable = false
-    /// 시간만으로 내용이 바뀌는 가장 이른 시각 — 순위 재계산(30초)·예측 기한.
+    /// 새 조회 없이 메뉴 막대 내용이 바뀌는 가장 이른 시각.
     var nextInvalidation: Date?
 
     var isEmpty: Bool { items.isEmpty }
@@ -134,7 +134,9 @@ enum MenuBarContentBuilder {
         ) -> [(DashboardAccount, DashboardLine, WidgetData)] {
             candidates.compactMap { account, line in
                 let presented = line.data.presented(at: now)
-                guard presented.hasData, style != .bars || presented.isBounded else { return nil }
+                guard presented.hasData, style != .bars || presented.isBounded,
+                    !presented.showsResetExpiries || presented.resetCreditCount > 0
+                else { return nil }
                 return (account, line, presented)
             }
         }
@@ -173,8 +175,10 @@ enum MenuBarContentBuilder {
             }
             return item
         }
-        // 갱신에 실패한 예측은 기한에 사라지므로 넘친 항목 수도 다시 계산.
-        let deadlines = countedEntries.compactMap { $0.2.forecastDeadline }.filter { $0 > now }
+        // 마지막 초기화권이나 갱신에 실패한 예측이 만료되면 넘친 항목 수도 변경.
+        let deadlines = countedEntries.compactMap { _, _, data in
+            data.showsResetExpiries ? data.expiriesAt.min() : data.forecastDeadline
+        }.filter { $0 > now }
         let ranked = selection == .runningOut ? board.runningOut : board.attention
         let tick =
             selection != .pinnedOnly && PriorityBoard.requiresRankingClock(for: ranked, at: now)
