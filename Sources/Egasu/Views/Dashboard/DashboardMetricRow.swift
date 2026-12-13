@@ -149,9 +149,13 @@ struct DashboardMetricRow: View {
 
     private var trend: some View {
         TrendBars(points: chartPoints, height: layoutStyle == .cards ? 18 : DashboardGrid.chartHeight)
-            .hoverTooltip(valueTooltip)
+            .hoverTooltip(chartTooltip)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(chartAccessibilitySummary)
+    }
+
+    var chartTooltip: String? {
+        valueTooltip.map { PopoverSourceNote.localizedText($0) }
     }
 
     var chartAccessibilitySummary: String {

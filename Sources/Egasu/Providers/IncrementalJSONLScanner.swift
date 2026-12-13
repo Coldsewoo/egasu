@@ -101,7 +101,11 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
         var toParse: [JSONLScanning.DiscoveredFile] = []
         for file in files {
             guard !Task.isCancelled else { return nil }
-            guard file.mtime >= since else { continue }
+            guard file.mtime >= since else {
+                // 같은 경로에 오래된 원장을 복원하면 교체 전의 최근 기록도 제외.
+                nextCache[file.path] = nil
+                continue
+            }
             if let cached = currentCache[file.path], cached.size == file.size, cached.mtime == file.mtime {
                 let canReuse = canReuseCachedFile?(file.path) ?? true
                 guard !Task.isCancelled else { return nil }
@@ -139,12 +143,9 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
             nextCache[file.path] = CachedFile(size: file.size, mtime: file.mtime, items: parsed)
             parsedPaths.insert(file.path)
         }
-        for (path, cached) in currentCache where nextCache[path] == nil {
-            dirtyRemovals[cacheIdentity, default: [:]][path] = JSONLScanCacheFileMetadata(
-                size: cached.size,
-                mtime: cached.mtime,
-                recordFileName: JSONLScanCachePaths.recordFileName(path: path)
-            )
+        for path in currentCache.keys where nextCache[path] == nil {
+            dirtyUpsertPaths[cacheIdentity]?.remove(path)
+            dirtyRemovals[cacheIdentity, default: [:]][path] = persistedMetadata[cacheIdentity]?[path]
         }
         caches[cacheIdentity] = nextCache
         unreportedRestoredPaths[cacheIdentity]?.formIntersection(nextCache.keys)
@@ -374,10 +375,14 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
                 )
             )
             guard writeGenerations[identity] == generation else { return }
-            persistedMetadata[identity] = result.manifest.files
             dirtyUpsertPaths[identity, default: []].subtract(result.acceptedUpsertPaths)
             for path in removalSnapshot.keys {
                 dirtyRemovals[identity]?[path] = nil
+                persistedMetadata[identity]?[path] = nil
+            }
+            // 삭제 기준은 직접 읽거나 저장한 버전만 사용. 병합된 다른 스캐너의 변경은 제외.
+            for path in result.acceptedUpsertPaths {
+                persistedMetadata[identity, default: [:]][path] = result.manifest.files[path]
             }
             invalidPersistenceIdentities.remove(identity)
             AppLog.debug(

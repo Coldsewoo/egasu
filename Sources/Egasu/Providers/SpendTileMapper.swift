@@ -198,7 +198,7 @@ enum SpendTileMapper {
     }
 
     /// case-fold된 한 이름의 표기들을 추적해 tokens를 가장 많이 실은 표기 선출(동률은 소문자, 다음 알파벳순) — `GLM-5.2`와 `glm-5.2`가 우세한 표기 제목의 한 행으로 병합.
-    private struct SpellingVote {
+    struct SpellingVote {
         private var tokensBySpelling: [String: Int] = [:]
 
         mutating func note(_ spelling: String, weight: Int) {

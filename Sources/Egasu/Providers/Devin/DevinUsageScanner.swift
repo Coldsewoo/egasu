@@ -302,7 +302,7 @@ actor DevinUsageScanner {
         calendar: Calendar = .current
     ) -> Result {
         var requests: [String: Record] = [:]
-        for record in parsed.records {
+        for record in parsed.records where record.timestamp <= now {
             // 복제·부분 저장이 겹치면 가장 완전한 요청 기록 하나만 반영.
             if let old = requests[record.id], old.tokens.totalTokens >= record.tokens.totalTokens { continue }
             requests[record.id] = record
@@ -314,7 +314,7 @@ actor DevinUsageScanner {
         var totalCost = 0.0
         for record in requests.values.sorted(by: { $0.id < $1.id }) {
             let day = DailyUsageAccumulator.dayKey(from: record.timestamp, calendar: calendar)
-            guard record.timestamp <= now, days.contains(day), record.tokens.totalTokens > 0 else { continue }
+            guard days.contains(day), record.tokens.totalTokens > 0 else { continue }
             let cost = record.model.flatMap { pricing.estimatedCostDollars(model: $0, tokens: record.tokens) }
             guard let nextTokens = UsageLogNumbers.sum(totalTokens, record.tokens.totalTokens),
                 cost.map({ $0.isFinite && $0 >= 0 }) ?? true,
