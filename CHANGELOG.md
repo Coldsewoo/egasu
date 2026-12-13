@@ -2,6 +2,30 @@
 
 This changelog starts with v0.8.0, the first release of this fork.
 
+## v1.1.4
+
+### Bug Fixes
+
+- Devin에서 같은 요청에 미래 시각의 기록이 있어도 현재까지 확인된 사용량은 집계에 반영.
+  로컬 사용 내역 파일이 조회 기간보다 오래된 파일로 바뀌면 교체 전 기록은 집계에서 제외.
+  대소문자만 다른 모델 이름은 같은 날의 사용량으로 합산.
+  [#359](https://github.com/kimchanhyung98/egasu/pull/359) by @kimchanhyung98
+- 다른 Mac에만 등록한 계정의 기기별 지출도 합산하고 계정 전체 사용액의 중복 합산 방지.
+  차트와 상세 화면에 앱 언어로 데이터 출처와 합산 여부 표시.
+  [#359](https://github.com/kimchanhyung98/egasu/pull/359) by @kimchanhyung98
+- 시스템 시계를 되돌리면 현재보다 늦은 시각에 저장된 사용량을 다시 조회.
+  새로 고침을 시작할 때 확인 시각이 미래이거나 15분 이상 지난 장애 표시 제거.
+  서버가 지정한 재시도 대기 시간은 유지.
+  [#361](https://github.com/kimchanhyung98/egasu/pull/361) by @kimchanhyung98
+- 로컬 API에서 한도가 0이거나 비율을 유한한 숫자로 계산할 수 없는 경우 사용률만 생략.
+  [#361](https://github.com/kimchanhyung98/egasu/pull/361) by @kimchanhyung98
+- 데스크톱 위젯에서 값과 상세 정보가 모두 없는 지표는 건너뛰고 실제 사용량이 0인 지표는 표시.
+  [#360](https://github.com/kimchanhyung98/egasu/pull/360) by @kimchanhyung98
+
+### Changelog
+
+**Full Changelog**: [v1.1.3...v1.1.4](https://github.com/kimchanhyung98/egasu/compare/6b1547515e1a4b727452502dfdba5deae1209b53...e24ed424e168c9c3f63a8e821d28a412f0767ed2)
+
 ## v1.1.3
 
 ### New Features
