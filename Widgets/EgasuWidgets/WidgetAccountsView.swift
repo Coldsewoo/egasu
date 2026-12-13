@@ -40,7 +40,6 @@ struct WidgetAccountsView: View {
     @ViewBuilder private func accountView(_ slot: DesktopSelectedAccount) -> some View {
         if let account = slot.account, account.state != .unavailable {
             let state = account.state(at: date)
-            let reported = slot.metrics.filter { $0.value != nil || $0.detail != nil }
             VStack(alignment: .leading, spacing: family == .systemSmall ? 0 : 2) {
                 HStack(spacing: 4) {
                     WidgetProviderMark(id: account.providerID)
@@ -55,10 +54,10 @@ struct WidgetAccountsView: View {
                 if state == .waiting {
                     Text("Waiting for Usage").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    ForEach(reported) { metric in
+                    ForEach(slot.metrics) { metric in
                         metricLine(metric, showsDetail: family == .systemLarge || state == .current)
                     }
-                    if reported.isEmpty && state == .current {
+                    if slot.metrics.isEmpty && state == .current {
                         Text("No Visible Metrics").font(.caption).foregroundStyle(.secondary)
                     }
                     if family != .systemLarge { WidgetObservationState(account: account, date: date) }
