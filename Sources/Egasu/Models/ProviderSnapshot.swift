@@ -26,6 +26,8 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
     /// 성공 시 항상 nil, 오류 snapshot은 cache되지 않아 미영속.
     var errorCategory: ErrorCategory?
     var authenticationIssue: ProviderAuthenticationIssue?
+    /// 사용자가 다시 로그인해야 하는 인증의 만료 시각. 자동 갱신 대상과 디스크 캐시·공유 출력에서 제외.
+    var credentialExpiry: Date?
     /// 조회 중 확인된 인증 변경. 현재 요청의 한도 무효화에만 사용.
     private(set) var invalidatesQuotaIdentity = false
     var errorPresentation: LocalizedMessage? = nil

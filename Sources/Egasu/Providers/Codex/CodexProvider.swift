@@ -443,6 +443,9 @@ final class CodexProvider: ProviderRuntime {
         )
         snapshot.codexSwitchQuota = mapped.switchQuota
         snapshot.codexSwitchIdentity = DefaultAccountObserver.codexIdentity(for: authState.auth)?.identityKey
+        if live == authState, let expiry = authStore.manualSignInExpiry(for: live), expiry > quota.observedAt {
+            snapshot.credentialExpiry = expiry
+        }
         return snapshot
     }
 

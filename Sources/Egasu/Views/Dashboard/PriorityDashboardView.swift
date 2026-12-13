@@ -9,10 +9,15 @@ struct PriorityDashboardView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = max(.now, context.date)
             let accounts = container.dashboardAccounts().map { dataStore.showsAccountEmails ? $0.showingEmail : $0 }
             PriorityBoardList(
-                board: dataStore.priorityBoard(accounts: accounts, pinned: layout.priorityPinIDs, now: context.date),
-                now: context.date,
+                board: dataStore.priorityBoard(accounts: accounts, pinned: layout.priorityPinIDs, now: now),
+                now: now,
+                expiring: accounts.compactMap { account in
+                    container.tokenExpiryNotice(for: account.id, now: now).map { (account, $0) }
+                },
+                onDismissExpiry: { container.tokenExpiryReminders.dismiss($0) },
                 onToggleMeterStyle: { dataStore.meterStyle.toggle() },
                 onToggleResetDisplay: { dataStore.resetDisplayMode.toggle() },
                 onToggleAccountName: { dataStore.showsAccountEmails.toggle() },
@@ -37,6 +42,8 @@ struct PriorityBoardList: View {
     @Environment(\.concealsAccountNames) private var concealsAccountNames
     let board: PriorityBoard
     let now: Date
+    var expiring: [(account: DashboardAccount, notice: TokenExpiryNotice)] = []
+    var onDismissExpiry: ((TokenExpiryNotice) -> Void)?
     /// 공유 이미지처럼 누를 수 없는 곳에서는 생략.
     var onToggleMeterStyle: (() -> Void)?
     var onToggleResetDisplay: (() -> Void)?
@@ -52,6 +59,7 @@ struct PriorityBoardList: View {
         VStack(alignment: .leading, spacing: PanelMetrics.margin) {
             if !board.pinned.isEmpty { pinnedSection }
             summary
+            if !board.notices.isEmpty || !expiring.isEmpty { accountNotices }
             if !board.waiting.isEmpty { waitingSection }
             if !board.usedUp.isEmpty { usedUpSection }
         }
@@ -60,7 +68,7 @@ struct PriorityBoardList: View {
     @ViewBuilder
     private var summary: some View {
         switch board.summary {
-        case .waitingForUsage:
+        case .waitingForUsage, .unavailable:
             EmptyView()
         case .noReportedLimits:
             VStack(spacing: 4) {
@@ -69,14 +77,11 @@ struct PriorityBoardList: View {
                 allUsageButton
             }
             .frame(maxWidth: .infinity, minHeight: 46)
-        case .unavailable:
-            accountNotices
         case .allClear, .listed:
             VStack(alignment: .leading, spacing: PanelMetrics.margin) {
                 if !board.attention.isEmpty || board.showsClearRow { attentionSection }
                 if board.offersAllUsage { allUsageButton }
                 if !board.useItOrLoseIt.isEmpty { useItOrLoseItSection }
-                if !board.notices.isEmpty { accountNotices }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -93,45 +98,74 @@ struct PriorityBoardList: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
                 sectionLabel(L10n.dashboard("Needs Attention"))
-                Image(systemName: "exclamationmark.triangle.fill")
+                Image(systemName: board.notices.isEmpty ? "clock" : "exclamationmark.triangle.fill")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.notice)
+                    .foregroundStyle(board.notices.isEmpty ? AnyShapeStyle(.secondary) : Theme.notice)
                     .padding(.bottom, 2)
                     .accessibilityHidden(true)
             }
             ForEach(board.notices) { notice in
-                noticeRow(notice)
+                noticeRow(notice.account, message: notice.message)
+                    .padding(.horizontal, 4)
+            }
+            ForEach(expiring, id: \.account.id) { item in
+                noticeRow(item.account, message: item.notice.message, expiry: item.notice)
                     .padding(.horizontal, 4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func noticeRow(_ notice: PriorityBoard.AccountNotice) -> some View {
+    private func noticeRow(
+        _ account: DashboardAccount,
+        message: String,
+        expiry: TokenExpiryNotice? = nil
+    ) -> some View {
         HStack(spacing: 8) {
-            icon(notice.account.provider, side: 15)
+            icon(account.provider, side: 15)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(notice.account.providerName)
+                Text(account.providerName)
                     .font(.system(size: 13, weight: .semibold))
-                if let name = notice.account.name {
-                    toggling(nameToggle(for: notice.account)) {
+                if let name = account.name {
+                    toggling(nameToggle(for: account)) {
                         Text(name)
                             .font(.system(size: 11))
-                            .foregroundStyle(notice.account.isInUse ? Theme.positive : AnyShapeStyle(.secondary))
-                            .truncationMode(notice.account.isNamedByEmail ? .middle : .tail)
+                            .foregroundStyle(account.isInUse ? Theme.positive : AnyShapeStyle(.secondary))
+                            .truncationMode(account.isNamedByEmail ? .middle : .tail)
                             .concealingAccountName()
                     }
                 }
             }
             .lineLimit(1)
             Spacer(minLength: 0)
+            if let expiry {
+                Text(expiry.label)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
             if let onFixAccount {
-                Button(L10n.dashboard("Fix")) { onFixAccount(notice.account.id) }
+                Button(L10n.dashboard("Fix")) { onFixAccount(account.id) }
                     .controlSize(.small)
+            }
+            if let expiry, let onDismissExpiry {
+                Button {
+                    onDismissExpiry(expiry)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.dashboard("Dismiss"))
             }
         }
         .frame(height: 28)
-        .accessibilityValue(concealsAccountNames ? L10n.dashboard("Current usage unavailable.") : notice.message)
+        .accessibilityValue(
+            concealsAccountNames && expiry == nil ? L10n.dashboard("Current usage unavailable.") : message
+        )
     }
 
     private var pinnedSection: some View {

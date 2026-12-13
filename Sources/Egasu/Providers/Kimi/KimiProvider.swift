@@ -259,13 +259,19 @@ final class KimiProvider: ProviderRuntime {
             }
             usageTimerObservations = [observation].compactMap { $0 }
             usageTimerCredential = observation == nil ? nil : document
-            let snapshot = ProviderSnapshot.make(
+            var snapshot = ProviderSnapshot.make(
                 provider: provider,
                 plan: mapped.plan,
                 lines: mapped.lines,
                 refreshedAt: observedAt,
                 liveQuotaObservedAt: observedAt
             )
+            // 레거시 경로나 잠금 설정으로 egasu 갱신이 꺼져 있어도 CLI 갱신 토큰이 있으면 제외.
+            if !usesAPIKey, document.credentials.refreshToken == nil,
+                let expiresAt = document.credentials.expiresAt, expiresAt > observedAt
+            {
+                snapshot.credentialExpiry = expiresAt
+            }
             return (snapshot, observation, document)
         } catch {
             usageTimerObservations = []

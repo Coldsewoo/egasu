@@ -125,6 +125,9 @@
 "No Matching Limits" = "表示条件に一致する上限なし";
 "Fix" = "対処";
 "Needs Attention" = "要確認";
+"Token expires in %@" = "%@後に期限切れ";
+"%@ token expires in %@." = "%1$@のトークンは%2$@後に期限切れになります。";
+"Sign in again using the %@ CLI." = "%@ CLIで再度サインインしてください。";
 "No Reported Limits" = "報告された上限なし";
 "Out in %@" = "%@で上限到達";
 "Pinned" = "ピン留め";

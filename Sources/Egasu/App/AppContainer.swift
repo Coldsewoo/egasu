@@ -47,6 +47,7 @@ final class AppContainer {
     let accounts: ProviderAccountsStore
     /// 관리형 launch-profile registry. 런치 account 패스와 Settings 계정 UI가 공유하는 단일 인스턴스.
     let accountProfiles: AccountProfilesStore
+    let tokenExpiryReminders = TokenExpiryReminders()
     let accountSwitch = AccountSwitchCoordinator()
     let claudeShellMigrationIssue: LocalizedMessage?
     let accountCardPresentation: AccountCardPresentationStore

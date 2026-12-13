@@ -152,7 +152,7 @@ final class GrokProvider: ProviderRuntime {
             if current.count != 1 { observedAt = nil }
         }
 
-        return ProviderSnapshot.make(
+        var snapshot = ProviderSnapshot.make(
             provider: provider,
             plan: plan,
             lines: mapped.lines,
@@ -163,6 +163,11 @@ final class GrokProvider: ProviderRuntime {
             metricPresentations: mapped.metricPresentations,
             liveQuotaObservedAt: observedAt
         )
+        // 파일의 expires_at에는 갱신용 1시간 추정치도 저장되므로 단일 OIDC 로그인의 JWT 만료 시각만 안내.
+        if observedAt != nil, state.entry.authMode == "oidc", authStore.refreshToken(for: state.entry) == nil {
+            snapshot.credentialExpiry = authStore.tokenExpiresAt(state.token)
+        }
+        return snapshot
     }
 
     private func fetchCreditsConfigWithRetry(
