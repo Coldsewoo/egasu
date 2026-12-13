@@ -81,8 +81,8 @@ ENTITLEMENTS="$ROOT_DIR/script/Egasu.dev.entitlements.plist"
 SIGN_ENTITLEMENTS="$ROOT_DIR/script/Egasu.local.entitlements.plist"
 
 echo "==> swift build ($CONFIG)"
-swift build -c "$CONFIG"
-BUILD_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+swift build -c "$CONFIG" --package-path "$ROOT_DIR"
+BUILD_DIR="$(swift build -c "$CONFIG" --package-path "$ROOT_DIR" --show-bin-path)"
 BUILD_BINARY="$BUILD_DIR/$TARGET_NAME"
 BUILD_CLI_BINARY="$BUILD_DIR/egasu-cli"
 
