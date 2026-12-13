@@ -147,7 +147,10 @@ JavaScript가 꺼져 있으면 같은 텍스트 표시.
   미리보기에서 설정한 안내선은 로컬 예시 화면에만 적용.
   Kiro 크레딧은 월간 구독 한도 예시이며, OpenCode Go는 로컬 추정 사용량 예시.
   설정 변경 안내가 떠 있는 동안에도 Options와 다른 컨트롤의 클릭·터치 조작 가능.
-- **Settings → Alerts → Other Notifications**에서 **Codex Reset Watch** 설정.
+- **Settings → Alerts → Other Notifications**에서 Claude·Codex·Antigravity의 미사용 초기화권 만료 알림을 서비스별로 설정.
+  기본값은 모두 꺼짐.
+  Mac 앱에서는 만료 24시간·12시간 전에 알림.
+  Codex·Antigravity의 **Reset Watch** 알림도 별도로 설정.
   **Condition**의 네 **Receive Alerts** 스위치와 독립.
   알림 발송·권한 요청은 Mac 앱에서 수행.
 - 계정 줄의 우클릭 또는 Shift+F10 메뉴에서 `Use …`를 고르면 확인 창을 거쳐 예시 활성 계정 전환.

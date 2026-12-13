@@ -173,7 +173,9 @@ Critical은 항상 Warning보다 낮음 — 한쪽을 다른 쪽과 겹치게 �
 | Use It or Lose It | 켜기 / 끄기 | 하루보다 긴 한도의 초기화가 24시간 이내로 남았고 잔량을 정수 퍼센트로 반올림한 값이 50%를 넘으면 통지. 달러 기반 한도 제외. |
 | Quota Available Again | 켜기 / 끄기 | 같은 계정에서 소진된 한도를 다시 사용할 수 있다고 실측하면 한 번 통지. 기본 꺼짐. |
 | Weekly and Monthly Reset Reminders | 켜기 / 끄기 | Claude·Codex·Cursor의 계정이 확인된 주간·월간 한도가 초기화되기 24시간 전과 12시간 전에 각각 한 번 통지. 기본 꺼짐. |
-| Codex Reset Credit Expiry(초기화권 만료 알림) | 켜기 / 끄기 | 계정별 미사용 초기화권의 만료 24시간 전과 12시간 전에 각각 한 번 통지. 기본 꺼짐. |
+| Claude Reset Credit Expiry | 켜기 / 끄기 | 계정·조직별 미사용 초기화권의 만료 24시간 전과 12시간 전에 통지. |
+| Codex Reset Credit Expiry | 켜기 / 끄기 | 계정별 미사용 초기화권마다 만료 24시간 전과 12시간 전에 통지. |
+| Antigravity Banked Reset Expiry | 켜기 / 끄기 | 보관 초기화권의 만료 24시간 전과 12시간 전에 통지. |
 | Codex Reset Watch | 켜기 / 끄기 | 공개 Reset Watch에서 새 유효 예측이나 리셋 예정 정보를 확인하면 통지. |
 | Antigravity Reset Watch | 켜기 / 끄기 | 공개 [Antigravity Reset Watch](/docs/providers/antigravity.md#reset-watch)에서 새 유효 예측이나 리셋 예정 정보를 확인하면 통지. 기본 꺼짐. |
 
@@ -194,11 +196,26 @@ Claude 또는 Codex 카드의 계정을 식별할 수 없는 경우, 계정 목�
 **Use It or Lose It**은 같은 기간에 한 번 통지하며, 실행 시 이미 해당 조건이면 통지 없이 기준선 기록.
 사용량이 먼저 0으로 돌아와도 이후 초기화 시각과 주기로 새 기간의 시작이 확인되면 해당 기간에 다시 통지 가능.
 데이터를 읽을 수 없는 지표는 알림 제외.
-만료 시각을 아는 초기화권의 미래 알림만 macOS에 예약.
-같은 워크스페이스에서도 Codex 사용자별로 예약과 초기화권 사용 기록을 구분.
+
+**초기화권 만료 알림**은 만료 시각을 아는 초기화권의 미래 알림만 macOS에 예약.
+프로바이더별로 설정하며 기본값은 모두 꺼짐.
+설정을 끄면 해당 프로바이더의 만료 알림만 취소.
+Claude·Antigravity는 같은 시각에 만료되는 여러 장을 묶어 통지.
+앱을 다시 열면 이 Mac에서 보유 목록을 새로 확인한 뒤 예약.
+
+- **Claude**는 같은 계정·조직의 여러 카드 중 가장 최근에 확인한 목록으로 예약.
+  목록을 일시적으로 받지 못하면 같은 실행에서 확인한 예약 유지.
+  정상 목록이 비어 있으면 해당 계정·조직의 예약 취소.
+  조회 중 로그아웃이나 계정·조직 변경을 확인하면 해당 카드에만 근거한 예약 취소.
+  같은 계정의 토큰 갱신이나 일시적인 인증 정보 읽기 실패 시 기존 예약 유지.
+- **Antigravity**는 현재 카드에서 가져온 보관 초기화권만 대상.
+  타이머 확인용 Cloud Code 인증이 실패해도 언어 서버에서 확인한 보유 목록으로 예약.
+  첫 사용 성공 시 사용 직전에 확인한 목록에서 한 회를 빼고 예약 갱신.
+  응답 유실 후 재시도가 성공하면 보유 목록을 다시 조회해 예약 갱신.
+
+**Codex**는 같은 워크스페이스에서도 사용자별로 예약과 초기화권 사용 기록을 구분.
 같은 검증 계정 키가 여러 카드에 있으면 가장 최신 한도 관측만 사용.
 앱을 다시 열면 첫 사용량 조회에서 사용자와 워크스페이스를 확인한 뒤 예약.
-설정을 끄면 모든 초기화권 만료 예약 취소.
 사용 요청 중 카드를 삭제하거나 다른 계정으로 바꿔도 서버가 확인한 사용 결과는 요청한 계정에 반영.
 서버가 보유량 0개를 확인하면 그 계정의 모든 만료 예약 취소.
 확인한 전체 목록에 선택한 만료일의 권만 없으면 그 만료일의 예약만 취소.
@@ -245,7 +262,7 @@ Cursor에서 같은 월간 요청 한도를 두 지표로 표시해도 요청 �
 설정을 끄면 이 알림의 남은 예약을 취소.
 계정 변경이나 인증 실패로 취소한 예약은 앱을 다시 열어도 해당 계정의 한도를 다시 확인한 뒤에만 등록.
 **Use It or Lose It**도 켠 경우 잔량 조건을 새로 충족하면 별도의 잔량 안내를 받을 수 있음.
-**Quota Available Again**, **Codex Reset Credit Expiry**, **Codex Reset Watch**, **Antigravity Reset Watch**도 개별 설정.
+한도 회복, 초기화권 만료, 각 프로바이더의 Reset Watch 알림도 개별 설정.
 각 Reset Watch 알림은 해당 프로바이더가 켜져 있으면 예측 지표를 숨겨도 알림만 사용 가능.
 처음 켠 뒤 조회에서 현재 유효한 이벤트를 확인한 경우도 통지 대상.
 기록이 남아 있는 공개 이벤트는 이 Mac에서 한 번 통지하며, 계정 수와 관계없이 같은 알림은 하나만 발생.
@@ -274,6 +291,33 @@ macOS에서 egasu 알림이 꺼져 있으면 토글 아래에 "Notifications are
 알림 조건을 충족하는 계정은 All Usage 레이아웃이나 새 터미널 세션용 계정 선택과 관계없이 알림 대상.
 Reset Watch의 부제목은 예측·예정 구분이며 계정명은 표시하지 않음.
 알림을 누르면 패널의 대시보드 열기.
+
+### 프로바이더별 초기화 지원 범위
+
+정기 한도는 서버가 제공하는 요금제·기간에 따라 달라짐.
+주간·월간 사전 알림은 계정과 주기를 확인한 한도만 대상.
+초기화권은 사용자가 직접 한도를 초기화할 수 있는 권리이며, Reset Watch는 공개 정보에 따른 예측·예정 알림.
+표의 ‘—’는 egasu에서 해당 기능을 제공하지 않는 경우.
+
+| 프로바이더 | 한도 초기화 시각 | 주간·월간 사전 알림 | 초기화권 만료 알림 | Reset Watch |
+|---|---|---|---|---|
+| [Claude](/docs/providers/claude.md) | 5시간·주간, 모델별 주간 | 주간 | 목록이 제공되는 계정 | — |
+| [Codex](/docs/providers/codex.md) | 기본·Spark의 5시간·주간·월간, Business 개인 크레딧 한도 | 주간·월간 | 지원 | 지원 |
+| [Cursor](/docs/providers/cursor.md) | 구독·요청 한도, 월간 추가 지출 | 주간·월간 | — | — |
+| [Antigravity](/docs/providers/antigravity.md) | 모델 풀별 5시간·주간 | — | 지원 | 지원 |
+| [Copilot](/docs/providers/copilot.md) | 계정에서 제공하는 월간 초기화 시각 | — | — | — |
+| [DeepSeek](/docs/providers/deepseek.md) | 잔액만 조회 | — | — | — |
+| [Devin](/docs/providers/devin.md) | 일간·주간 | — | — | — |
+| [Grok](/docs/providers/grok.md) | 현재 주간 또는 월간 결제 기간 | — | — | — |
+| [Kimi](/docs/providers/kimi.md) | 5시간·주간·월간 총한도 | — | — | — |
+| [Kiro](/docs/providers/kiro.md) | 월간 크레딧 | — | — | — |
+| [OpenAI API](/docs/providers/openai-api.md) | 비용만 조회 | — | — | — |
+| [OpenCode](/docs/providers/opencode.md) | Go의 세션·주간·월간 | — | — | — |
+| [OpenRouter](/docs/providers/openrouter.md) | 기간별 지출·키 한도만 조회 | — | — | — |
+| [QwenCloud](/docs/providers/qwencloud.md) | 개인 플랜의 주간 또는 월간 크레딧 | — | — | — |
+| [Z.ai](/docs/providers/zai.md) | 5시간·주간·월간, 웹 검색 | — | — | — |
+
+[Z.ai 초기화권](/docs/providers/zai.md#한도-초기화권)은 ZCode의 Usage Stats에서 확인 가능.
 
 ## Advanced
 

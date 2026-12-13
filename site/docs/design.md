@@ -89,7 +89,7 @@ Display의 Enlarge Panel을 켜면 콘텐츠와 패널을 125%로 확대하고 �
 앱 미리보기 푸터는 `egasu 1.0.0`과 새로고침 동작 안내 버튼 표시.
 
 Reset Watch는 사용량과 별도 예측 확률·커뮤니티 투표율·예측 시각 표시.
-알림 설정에도 독립적인 Codex Reset Watch 선택 제공.
+Codex·Antigravity의 Reset Watch 알림과 Claude·Codex·Antigravity의 초기화권 만료 알림은 서비스별로 별도 설정.
 Soft Limit은 주간·월간 구독 한도에 적용할 사용률을 설정하고 해당 사용량 막대 안에 안내선 표시.
 미리보기는 예시 계정의 사용량으로 도달 여부 표시.
 영어·한국어·일본어 선택은 앱 미리보기와 기능 시연에 즉시 적용.

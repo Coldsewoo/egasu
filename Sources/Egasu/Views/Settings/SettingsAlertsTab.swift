@@ -46,10 +46,22 @@ struct SettingsAlertsTab: View {
                     info: PaceMilestone.quotaRecovered.tooltip
                 )
             }
+            Toggle(isOn: $notifications.claudeCreditExpiry) {
+                SettingsTitle(
+                    title: L10n.settings("Claude Reset Credit Expiry"),
+                    info: L10n.settings("Notify 24 and 12 hours before an unused Claude reset credit expires.")
+                )
+            }
             Toggle(isOn: $notifications.codexCreditExpiry) {
                 SettingsTitle(
                     title: CodexCreditExpiryReminders.label,
                     info: L10n.settings("Notify 24 and 12 hours before an unused Codex reset credit expires.")
+                )
+            }
+            Toggle(isOn: $notifications.antigravityCreditExpiry) {
+                SettingsTitle(
+                    title: L10n.settings("Antigravity Banked Reset Expiry"),
+                    info: L10n.settings("Notify 24 and 12 hours before an unused Antigravity banked reset expires.")
                 )
             }
             Toggle(isOn: $notifications.codexResetWatch) {

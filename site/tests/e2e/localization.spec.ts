@@ -62,6 +62,9 @@ test('Korean applies immediately to settings, accounts, dashboard details, and m
   await expect(screen.getByRole('button', { name: '언어', exact: true })).toContainText('한국어');
   await screen.getByRole('button', { name: '단축키 지정', exact: true }).click();
   await expect(app.getByRole('status')).toHaveText('Mac 앱에서 전역 단축키를 지정하세요.');
+  await screen.locator('button[data-settings-tab="Alerts"]').click();
+  await expect(screen.getByRole('switch', { name: 'Claude 초기화권 만료 알림', exact: true })).not.toBeChecked();
+  await expect(screen.getByRole('switch', { name: 'Antigravity 보관 초기화권 만료 알림', exact: true })).not.toBeChecked();
 
   await screen.locator('.am-back').click();
   await app.locator('[data-options]').click();
