@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CodexResetClaimRouterTests: XCTestCase {
-    private nonisolated static let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+    private nonisolated static let expiry = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) + 86_400)
 
     private final class Recorder: @unchecked Sendable {
         var values: [String] = []

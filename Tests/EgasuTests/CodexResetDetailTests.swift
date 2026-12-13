@@ -8,6 +8,24 @@ import XCTest
 final class CodexResetDetailTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testExcessCreditsOnlyExposeDatesThatAgreeWithTheReportedCount() throws {
+        let active = try codexResetData(
+            #"{"available_count":1,"credits":[{"expires_at":1799999999},{"expires_at":1800086400}]}"#
+        ).presented(at: now)
+        XCTAssertEqual(active.resetCreditCount, 1)
+        XCTAssertEqual(active.expiriesAt, [now.addingTimeInterval(86_400)])
+
+        let ambiguous = try codexResetData(
+            #"{"available_count":1,"credits":[{"expires_at":1800043200},{"expires_at":1800086400}]}"#
+        )
+        XCTAssertEqual(ambiguous.resetCreditCount, 1)
+        XCTAssertTrue(ambiguous.expiriesAt.isEmpty)
+
+        let empty = try codexResetData(#"{"available_count":0,"credits":[{"expires_at":1800086400}]}"#)
+        XCTAssertEqual(empty.resetCreditCount, 0)
+        XCTAssertTrue(empty.expiriesAt.isEmpty)
+    }
+
     func testGroupsCreditsWithTheSameExpiry() throws {
         let data = try codexResetData(
             """
@@ -49,6 +67,11 @@ final class CodexResetDetailTests: XCTestCase {
         }
         XCTAssertEqual(entries.map(\.quantity), [1])
         XCTAssertEqual(unknownCount, 2)
+        let active = data.presented(at: now.addingTimeInterval(86_400))
+        XCTAssertEqual(active.resetCreditCount, 2)
+        XCTAssertEqual(active.unboundedDetail, L10n.metrics("%@ available", "2"))
+        XCTAssertTrue(active.expiriesAt.isEmpty)
+        XCTAssertEqual(active.presented(at: now.addingTimeInterval(90_000)).resetCreditCount, 2)
     }
 
     func testDisplaysReportedCountWhenReplacementHasTheSameExpiry() throws {

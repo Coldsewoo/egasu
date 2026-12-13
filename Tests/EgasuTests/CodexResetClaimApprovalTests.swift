@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CodexResetClaimApprovalTests: XCTestCase {
-    private nonisolated static let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+    private nonisolated static let expiry = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) + 86_400)
     private nonisolated static let profileID = "reset-claim-approval"
     private nonisolated static let credential = #"{"tokens":{"access_token":"fixture-token","account_id":"account-A"}}"#
 

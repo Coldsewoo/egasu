@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class CodexResetClaimTests: XCTestCase {
-    private nonisolated static let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+    private nonisolated static let expiry = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) + 86_400)
 
     private nonisolated static func state(
         token: String = "token-123",
@@ -161,12 +161,12 @@ final class CodexResetClaimTests: XCTestCase {
         let body = try XCTUnwrap(ProviderParse.jsonObject(Self.listBody()))
         XCTAssertEqual(
             CodexResetClaimService.creditSelection(in: body, expiringAt: Self.expiry),
-            .available(id: "RateLimitResetCredit_target", remaining: 0)
+            .available(id: "RateLimitResetCredit_target", expiry: Self.expiry, remaining: 0)
         )
         // sub-second 절삭은 허용, 다른 credit의 expiry는 불허
         XCTAssertEqual(
             CodexResetClaimService.creditSelection(in: body, expiringAt: Self.expiry.addingTimeInterval(0.5)),
-            .available(id: "RateLimitResetCredit_target", remaining: 0)
+            .available(id: "RateLimitResetCredit_target", expiry: Self.expiry, remaining: 0)
         )
         XCTAssertEqual(
             CodexResetClaimService.creditSelection(in: body, expiringAt: Self.expiry.addingTimeInterval(3600)),
@@ -200,6 +200,29 @@ final class CodexResetClaimTests: XCTestCase {
         XCTAssertEqual(claimed?.remainingAtExpiry, 0)
     }
 
+    func testAmbiguousCreditIsNeverSubmittedOrReportedAsSpent() async throws {
+        let date = Self.expiry.timeIntervalSince1970
+        let invalid: [[[String: Any]]] = [
+            [["id": "  ", "expires_at": date]],
+            [["id": "same", "expires_at": date], ["id": "same", "expires_at": date + 3600]],
+            [["id": "bad-status", "expires_at": date, "status": false]],
+        ]
+        for credits in invalid {
+            let body = try JSONSerialization.data(withJSONObject: [
+                "available_count": credits.count, "credits": credits,
+            ])
+            let (service, http) = makeService(listBody: body)
+            service.onUnavailable = { _ in XCTFail("Unconfirmed credit must not remove reminders") }
+            let result = await service.claim(
+                creditExpiringAt: Self.expiry,
+                redeemRequestID: "test",
+                binding: Self.binding
+            )
+            XCTAssertEqual(result, .failed)
+            XCTAssertEqual(http.requests.map(\.method), ["GET"])
+        }
+    }
+
     func testCreditMatchingSkipsNonAvailableStatusButKeepsMissingStatus() throws {
         let redeemed = try XCTUnwrap(ProviderParse.jsonObject(Self.listBody(status: "redeemed")))
         XCTAssertEqual(CodexResetClaimService.creditSelection(in: redeemed, expiringAt: Self.expiry), .unavailable)
@@ -215,7 +238,7 @@ final class CodexResetClaimTests: XCTestCase {
         )
         XCTAssertEqual(
             CodexResetClaimService.creditSelection(in: noStatus, expiringAt: Self.expiry),
-            .available(id: "RateLimitResetCredit_bare", remaining: 0)
+            .available(id: "RateLimitResetCredit_bare", expiry: Self.expiry, remaining: 0)
         )
     }
 
@@ -334,6 +357,58 @@ final class CodexResetClaimTests: XCTestCase {
 
         XCTAssertEqual(outcome, .nothingToReset)
         XCTAssertEqual(refreshes.count, 1)
+    }
+
+    func testExpiredCreditStopsBeforeCredentialApprovalOrListRequest() async {
+        let http = RoutingHTTPClient { _ in
+            XCTFail("An expired selection must not send requests")
+            return HTTPResponse(statusCode: 500, headers: [:], body: Data())
+        }
+        let service = CodexResetClaimService(
+            usageClient: CodexUsageClient(http: http),
+            credentialLoader: { _, _ in
+                XCTFail("An expired selection must not require approval")
+                return Self.state()
+            },
+            now: { Self.expiry }
+        )
+        for offset in [-1.0, 0.0] {
+            let outcome = await service.claim(
+                creditExpiringAt: Self.expiry.addingTimeInterval(offset),
+                redeemRequestID: "expired",
+                binding: Self.binding
+            )
+            XCTAssertEqual(outcome, .noCredit)
+        }
+        XCTAssertTrue(http.requests.isEmpty)
+    }
+
+    func testExpiryWhileAwaitingListOrCredentialRecheckBlocksFirstConsumeAndRetry() async {
+        for duringRecheck in [false, true] {
+            let http = RoutingHTTPClient { _ in HTTPResponse(statusCode: 200, headers: [:], body: Self.listBody()) }
+            var rechecked = false
+            let service = CodexResetClaimService(
+                usageClient: CodexUsageClient(http: http),
+                credentialLoader: { _, allowInteraction in
+                    if !allowInteraction { rechecked = true }
+                    return Self.state()
+                },
+                now: {
+                    let expired = duringRecheck ? rechecked : !http.requests.isEmpty
+                    return expired ? Self.expiry : Self.expiry.addingTimeInterval(-1)
+                }
+            )
+            service.onUnavailable = { _ in XCTFail("Local expiry does not confirm inventory changes") }
+            for _ in 0..<2 {
+                let outcome = await service.claim(
+                    creditExpiringAt: Self.expiry.addingTimeInterval(duringRecheck ? 0 : 0.5),
+                    redeemRequestID: "pending",
+                    binding: Self.binding
+                )
+                XCTAssertEqual(outcome, .noCredit)
+            }
+            XCTAssertEqual(http.requests.map(\.method), ["GET"])
+        }
     }
 
     // MARK: - Idempotent replay
@@ -544,7 +619,7 @@ final class CodexResetClaimTests: XCTestCase {
         XCTAssertEqual(http.requests.count, originalRequestCount)
     }
 
-    func testResponseLossRetriesTheSameCreditWithoutRelisting() async throws {
+    func testResponseLossRetriesTheSameCreditAfterExpiryWithoutRelisting() async throws {
         let consumeCalls = RefreshCounter()
         let http = RoutingHTTPClient { request in
             if request.method == "GET" {
@@ -556,7 +631,8 @@ final class CodexResetClaimTests: XCTestCase {
         }
         let service = CodexResetClaimService(
             usageClient: CodexUsageClient(http: http),
-            credentialLoader: { _, _ in Self.state() }
+            credentialLoader: { _, _ in Self.state() },
+            now: { consumeCalls.count == 0 ? Self.expiry.addingTimeInterval(-1) : Self.expiry }
         )
         let first = await service.claim(
             creditExpiringAt: Self.expiry,

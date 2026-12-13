@@ -113,10 +113,13 @@ extension CodexCreditExpiryReminderTests {
         let other = selected.addingTimeInterval(172_800)
         let state = try auth(subject: "alice", source: .keychain)
         let reading = try verified(snapshot(count: 2, expiries: [selected, other], observed: now), using: state)
+        let selectedCredit = ["id": "selected", "expires_at": String(Int(selected.timeIntervalSince1970))]
         let remainingCredit = ["id": "other", "expires_at": String(Int(other.timeIntervalSince1970))]
         let cases: [(count: Int, credits: [[String: String]], status: Int, dates: [Date], result: ResetClaimOutcome)] =
             [
                 (0, [], 200, [], .noCredit),
+                (0, [selectedCredit], 200, [], .noCredit),
+                (1, [selectedCredit, remainingCredit], 200, fireDates(selected) + fireDates(other), .failed),
                 (1, [remainingCredit], 200, fireDates(other), .noCredit),
                 (2, [remainingCredit], 200, fireDates(selected) + fireDates(other), .failed),
                 (0, [], 503, fireDates(selected) + fireDates(other), .failed),

@@ -383,6 +383,7 @@ final class WidgetDataStoreDeadlineTests: XCTestCase {
         let service = CodexResetClaimService(
             usageClient: CodexUsageClient(http: http),
             credentialLoader: { _, _ in credential },
+            now: { expiry.addingTimeInterval(-3600) },
             refreshAfterClaim: { _ in
                 await fixture.store.refreshAfterClaim(providerID: "codex", retryDelay: .milliseconds(1))
             }

@@ -87,6 +87,25 @@ final class CodexCreditExpiryReminderTests: XCTestCase {
         return reading
     }
 
+    func testExcessCachedDatesUseTheOriginalObservationForDisplayAndReminders() async throws {
+        let card = "codex@fixture"
+        let provider = CodexProvider(provider: CodexProvider.makeProvider(id: card))
+        let descriptor = try XCTUnwrap(provider.widgetDescriptors.first { $0.id == "\(card).rateLimitResets" })
+        let expiry = start.addingTimeInterval(172_800)
+        for observed in [start, start.addingTimeInterval(-1), nil] {
+            let reading = snapshot(count: 1, expiries: [start, expiry], observed: observed, card: card)
+            let data = WidgetDataResolver.resolve(descriptor, snapshot: reading, codexResetWatch: .init())
+                .presented(at: start)
+            XCTAssertEqual(data.resetCreditCount, 1)
+            XCTAssertEqual(data.expiriesAt, observed == start ? [expiry] : [])
+
+            let center = Center(start)
+            let scheduler = CodexCreditExpiryReminders(scheduler: center.scheduler(), defaults: defaults())
+            await scheduler.reconcile(accounts: [("one", "A", reading)], now: start).value
+            XCTAssertEqual(center.requests.count, observed == start ? 2 : 0)
+        }
+    }
+
     func testFreshAndRelaunchedSchedulesRecognizeEqualExpiriesAndSeparateAccounts() async {
         let store = defaults()
         let center = Center(start)
@@ -550,6 +569,7 @@ final class CodexCreditExpiryReminderTests: XCTestCase {
             let service = CodexResetClaimService(
                 usageClient: CodexUsageClient(http: http),
                 credentialLoader: { _, _ in state },
+                now: { center.now },
                 refreshAfterClaim: { _ in
                     let result = await store.refresh(providerID: card, force: true)
                     XCTAssertEqual(result, .failed)

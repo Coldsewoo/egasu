@@ -41,6 +41,35 @@ final class DashboardLiveRowTests: XCTestCase {
         }
     }
 
+    func testClaudeResetCreditsKeepKindsAndExpiryCountsSeparate() {
+        let soon = now.addingTimeInterval(3600)
+        let later = now.addingTimeInterval(86_400)
+        let sections = RateLimitResetsDetail.claudeSections(
+            [
+                .init(kind: .weekly, expiresAt: nil),
+                .init(kind: .full, expiresAt: later),
+                .init(kind: .fiveHour, expiresAt: nil),
+                .init(kind: .full, expiresAt: soon),
+                .init(kind: .other, expiresAt: nil),
+                .init(kind: .full, expiresAt: soon),
+                .init(kind: .fable, expiresAt: soon),
+                .init(kind: .full, expiresAt: nil),
+            ],
+            now: now
+        )
+        XCTAssertEqual(sections.map { $0.entries.map(\.date) }, [[soon, later], [soon], [], [], []])
+        XCTAssertEqual(sections.first?.entries.map(\.quantity), [2, 1])
+        XCTAssertEqual(sections.map(\.withoutExpiry), [1, 0, 1, 1, 1])
+        let translations: [(LanguageSetting, [String])] = [
+            (.english, ["Full", "Fable", "5 Hours", "Weekly", "Other"]),
+            (.korean, ["전체", "Fable", "5시간", "주간", "기타"]),
+            (.japanese, ["全体", "Fable", "5時間", "週間", "その他"]),
+        ]
+        for (language, expected) in translations {
+            L10n.withLanguage(language) { XCTAssertEqual(sections.map(\.title), expected) }
+        }
+    }
+
     func testClaudeResetDetailsAreReadOnlyWithOrWithoutLiveKinds() throws {
         let provider = ClaudeProvider.makeProvider(id: "claude@12345678")
         let descriptor = try XCTUnwrap(
@@ -95,6 +124,100 @@ final class DashboardLiveRowTests: XCTestCase {
         XCTAssertFalse(resolve().isVisible)
         snapshot.lines = []
         XCTAssertFalse(resolve().isVisible)
+    }
+
+    func testRestoredClaudeCreditExpiresWithoutKindMetadataOrAnotherRefresh() throws {
+        let suite = "reset-expiry.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = ClaudeProvider.makeProvider(id: "claude@12345678")
+        let descriptor = try XCTUnwrap(
+            ClaudeProvider(provider: provider).widgetDescriptors.first { $0.id.hasSuffix(".rateLimitResets") }
+        )
+        let start = now
+        let expiry = start.addingTimeInterval(10)
+        var live = ProviderSnapshot(
+            providerID: provider.id,
+            displayName: provider.displayName,
+            lines: [
+                .values(
+                    label: descriptor.metricLabel,
+                    values: [.init(number: 1, kind: .count, label: "available")],
+                    expiriesAt: [expiry]
+                )
+            ],
+            refreshedAt: start,
+            liveQuotaObservedAt: start
+        )
+        live.claudeResetCredits = [.init(kind: .full, expiresAt: expiry)]
+        ProviderSnapshotCache(userDefaults: defaults, storageDomainName: suite, now: { start })
+            .store(live, producedByIdentityKey: "user|org")
+        let cache = ProviderSnapshotCache(userDefaults: defaults, storageDomainName: suite, now: { expiry })
+        let restored = try XCTUnwrap(
+            cache.loadSnapshots(providerIDs: [provider.id], identityKeys: [provider.id: "user|org"])[provider.id]
+        )
+        XCTAssertNil(restored.claudeResetCredits)
+        for snapshot in [live, restored] {
+            let data = WidgetDataResolver.resolve(descriptor, snapshot: snapshot, codexResetWatch: .init())
+            let row = DashboardLiveRow(line: DashboardLine(descriptor: descriptor, data: data))
+            XCTAssertEqual(row.schedule?.deadline, expiry)
+            XCTAssertEqual(row.claudeResetDetail(at: start)?.count, 1)
+            XCTAssertEqual(row.claudeResetDetail(at: expiry)?.count, 0)
+            let expired = data.presented(at: expiry)
+            XCTAssertFalse(DashboardLine(descriptor: descriptor, data: expired).isVisible)
+            XCTAssertTrue(expired.expiriesAt.isEmpty)
+            XCTAssertNil(expired.expirySeverity(now: expiry))
+        }
+    }
+
+    func testBankedResetsDropExpiredQuantitiesAndClaimTargets() throws {
+        let descriptor = try XCTUnwrap(
+            AntigravityProvider().widgetDescriptors.first { $0.id == "antigravity.bankedResets" }
+        )
+        let later = now.addingTimeInterval(60)
+        let held = AntigravityBankedReset(
+            resetID: "held",
+            label: nil,
+            expiresAt: later,
+            claimable: false,
+            ineligibleReason: .usageBelowThreshold,
+            remainingCount: 2
+        )
+        for quantity in [3, 10_001] {
+            let resets: [AntigravityBankedReset] = [
+                .init(
+                    resetID: "expires",
+                    label: nil,
+                    expiresAt: now,
+                    claimable: true,
+                    ineligibleReason: nil,
+                    remainingCount: quantity
+                ),
+                held,
+            ]
+            var snapshot = ProviderSnapshot(
+                providerID: descriptor.providerID,
+                displayName: "Antigravity",
+                lines: [AntigravityBankedResetParser.line(for: resets)]
+            )
+            snapshot.antigravityBankedResets = .init(resets: resets, origin: .languageServer(.app))
+            let data = WidgetDataResolver.resolve(descriptor, snapshot: snapshot, codexResetWatch: .init())
+            XCTAssertEqual(data.resetCreditCount, quantity + 2)
+            let active = data.presented(at: now)
+            XCTAssertEqual(active.antigravityBankedResets?.resets, [held])
+            XCTAssertEqual(active.resetCreditCount, 2)
+            XCTAssertEqual(active.unboundedDetail, L10n.metrics("%@ held", "2"))
+            XCTAssertEqual(active.presented(at: later).resetCreditCount, 0)
+            snapshot.antigravityBankedResets = nil
+            let cached = WidgetDataResolver.resolve(descriptor, snapshot: snapshot, codexResetWatch: .init())
+            let remaining = cached.presented(at: now)
+            if quantity == 3 {
+                XCTAssertEqual(remaining.resetCreditCount, 2)
+                XCTAssertEqual(remaining.presented(at: later).resetCreditCount, 0)
+            } else {
+                XCTAssertFalse(remaining.hasData, "수량을 복원할 수 없는 대량 응답의 만료 후 잔량은 표시하지 않음")
+            }
+        }
     }
 
     func testOnlyReachedRowsScheduleAOneOffUpdateAtTheReadingExpiry() throws {

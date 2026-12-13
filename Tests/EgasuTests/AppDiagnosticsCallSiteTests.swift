@@ -537,6 +537,7 @@ final class AppDiagnosticsCallSiteTests: XCTestCase {
         let service = CodexResetClaimService(
             usageClient: CodexUsageClient(http: http),
             credentialLoader: { _, _ in credential },
+            now: { expiry.addingTimeInterval(-3600) },
             refreshAfterClaim: { _ in XCTFail("A failed claim must not refresh an account") }
         )
 
@@ -565,6 +566,7 @@ final class AppDiagnosticsCallSiteTests: XCTestCase {
     }
 
     func testMalformedClaimResponsesWriteOneFinalFailurePerOperation() async throws {
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
         for malformedList in [true, false] {
             let capture = try Capture()
             defer { capture.cleanUp() }
@@ -585,11 +587,12 @@ final class AppDiagnosticsCallSiteTests: XCTestCase {
             let service = CodexResetClaimService(
                 usageClient: CodexUsageClient(http: http),
                 credentialLoader: { _, _ in credential },
+                now: { expiry.addingTimeInterval(-3600) },
                 refreshAfterClaim: { _ in XCTFail("Malformed responses must not refresh an account") }
             )
 
             let result = await service.claim(
-                creditExpiringAt: Date(timeIntervalSince1970: 1_800_000_000),
+                creditExpiringAt: expiry,
                 redeemRequestID: "PRIVATE_REQUEST",
                 binding: binding
             )

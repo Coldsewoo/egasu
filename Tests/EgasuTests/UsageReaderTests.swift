@@ -447,6 +447,36 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertTrue(result.warnings.isEmpty)
     }
 
+    func testCLIExcludesExpiredResetsWithinCacheTTLWithoutRefreshingOrRewritingTheCache() async throws {
+        let defaults = defaults()
+        let provider = StubProvider(id: "antigravity")
+        provider.descriptorsOverride = AntigravityProvider().widgetDescriptors
+        let now = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        let line = MetricLine.values(
+            label: "Banked Resets",
+            values: [MetricValue(number: 2, kind: .count, label: "available")],
+            expiriesAt: [now.addingTimeInterval(-1), now.addingTimeInterval(-1)]
+        )
+        let snapshot = ProviderSnapshot.make(
+            provider: provider.provider,
+            plan: nil,
+            lines: [line],
+            refreshedAt: now.addingTimeInterval(-30)
+        )
+        ProviderSnapshotCache(userDefaults: defaults).store(snapshot)
+
+        let reader = UsageReader(userDefaults: defaults, providers: [provider])
+        let result = try await reader.read(providerID: "antigravity")
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: result.data) as? [String: Any])
+        let cards = try XCTUnwrap(root["providers"] as? [String: [String: Any]])
+        let resources = try XCTUnwrap(cards["antigravity"]?["resources"] as? [String: [String: Any]])
+        XCTAssertEqual(resources["bankedResets"]?["available"] as? Double, 0)
+        XCTAssertNil(resources["bankedResets"]?["expiresAt"])
+        XCTAssertEqual(provider.refreshCount, 0)
+        let cached = ProviderSnapshotCache(userDefaults: defaults).loadSnapshots(providerIDs: ["antigravity"])
+        XCTAssertEqual(cached["antigravity"]?.lines, [line])
+    }
+
     func testOpenCodeReadRechecksCurrentLoginEvenWithinCacheTTL() async throws {
         let defaults = defaults()
         ProviderEnablementStore(defaults: defaults).setEnabled(true, for: "opencode")
