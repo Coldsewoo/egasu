@@ -210,7 +210,7 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertEqual(provider.refreshCount, 0)
     }
 
-    func testAccountScopedPreflightUsesMatchedCacheAndRejectsUnresolvedLogin() async throws {
+    func testCodexPreflightRechecksWorkspaceCacheAndRejectsUnresolvedLogin() async throws {
         let defaults = defaults()
         enableSoftLimit(defaults)
         let provider = StubProvider(id: "codex")
@@ -218,9 +218,13 @@ final class UsageReaderTests: XCTestCase {
         let cache = ProviderSnapshotCache(userDefaults: defaults)
         cache.store(await provider.refresh(), producedByIdentityKey: "current")
         provider.refreshCount = 0
+        provider.used = 95
         let reader = UsageReader(userDefaults: defaults, providers: [provider], identityKeys: { ["codex": "current"] })
+        _ = try await reader.read(providerID: "codex")
+        XCTAssertEqual(provider.refreshCount, 0)
         let valid = try await reader.checkSoftLimit(cardID: "codex")
-        XCTAssertEqual(valid, .belowLimit)
+        XCTAssertEqual(valid, .reached)
+        XCTAssertEqual(provider.refreshCount, 1)
         cache.invalidateLiveQuota(providerID: "codex", identity: "current")
         let invalidated = try await reader.checkSoftLimit(cardID: "codex")
         XCTAssertEqual(invalidated, .unknown)
@@ -228,7 +232,7 @@ final class UsageReaderTests: XCTestCase {
             cardID: "codex"
         )
         XCTAssertEqual(unresolved, .unknown)
-        XCTAssertEqual(provider.refreshCount, 1)
+        XCTAssertEqual(provider.refreshCount, 2)
 
         let changed = UsageReader(
             userDefaults: defaults,
@@ -238,7 +242,7 @@ final class UsageReaderTests: XCTestCase {
         provider.refreshError = "Unable to authenticate"
         let failed = try await changed.checkSoftLimit(cardID: "codex")
         XCTAssertEqual(failed, .unknown)
-        XCTAssertEqual(provider.refreshCount, 2)
+        XCTAssertEqual(provider.refreshCount, 3)
     }
 
     func testPreflightRecognizesSharedInvalidationDuringRefresh() async throws {
@@ -302,15 +306,15 @@ final class UsageReaderTests: XCTestCase {
     func testPreflightRechecksIncompleteCachedQuotaBeforeReturningUnknown() async throws {
         let defaults = defaults()
         enableSoftLimit(defaults)
-        let provider = StubProvider(id: "codex")
+        let provider = StubProvider()
         provider.observedAt = Date()
         provider.incompleteQuotaWindows = [.monthly]
         let cache = ProviderSnapshotCache(userDefaults: defaults)
         cache.store(await provider.refresh(), producedByIdentityKey: "current")
         provider.incompleteQuotaWindows = nil
-        let reader = UsageReader(userDefaults: defaults, providers: [provider], identityKeys: { ["codex": "current"] })
+        let reader = UsageReader(userDefaults: defaults, providers: [provider], identityKeys: { ["stub": "current"] })
 
-        let result = try await reader.checkSoftLimit(cardID: "codex")
+        let result = try await reader.checkSoftLimit(cardID: "stub")
 
         XCTAssertEqual(result, .belowLimit)
         XCTAssertEqual(provider.refreshCount, 2)

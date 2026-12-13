@@ -57,6 +57,49 @@ final class CredentialRefreshDiagnosticsTests: XCTestCase {
         }
     }
 
+    func testBlankAccessTokenStopsRotationBeforeWritingOrSendingUsage() async {
+        for kind in [Kind.claude, .codex] {
+            for access in ["", "   "] {
+                let events = DiagnosticEventRecorder()
+                let fixture = fixture(kind) { _ in
+                    let body = #"{"access_token":"\#(access)","refresh_token":"new-refresh"}"#
+                    return HTTPResponse(statusCode: 200, headers: [:], body: Data(body.utf8))
+                }
+                let original = fixture.writtenToken()
+
+                let snapshot = await fixture.provider.refresh()
+
+                XCTAssertEqual(snapshot.errorCategory, kind == .codex ? .authExpired : .decoding)
+                XCTAssertEqual(fixture.refreshRequests.count, 1)
+                XCTAssertTrue(fixture.usageRequests.isEmpty)
+                XCTAssertEqual(fixture.writtenToken(), original)
+                XCTAssertFalse(events.events.contains { $0.operation == .credentialSave })
+            }
+        }
+    }
+
+    func testBlankOptionalTokensDoNotReplaceSavedCredentials() async throws {
+        for kind in [Kind.claude, .codex] {
+            let fixture = fixture(kind) { _ in
+                let body = #"{"access_token":"rotated-access","refresh_token":"   ","id_token":""}"#
+                return HTTPResponse(statusCode: 200, headers: [:], body: Data(body.utf8))
+            }
+
+            let snapshot = await fixture.provider.refresh()
+
+            XCTAssertNil(snapshot.errorCategory)
+            XCTAssertEqual(fixture.writtenToken(), "rotated-access")
+            if let claude = fixture.provider as? ClaudeProvider {
+                XCTAssertEqual(claude.authStore.loadCredentialCandidates().first?.oauth.refreshToken, "fixture-refresh")
+            } else {
+                let codex = try XCTUnwrap(fixture.provider as? CodexProvider)
+                let tokens = try XCTUnwrap(codex.authStore.loadAuthCandidates().first?.auth.tokens)
+                XCTAssertEqual(tokens.refreshToken, "fixture-refresh")
+                XCTAssertEqual(tokens.idToken, "fixture-id")
+            }
+        }
+    }
+
     func testCursorPreflightAndAuthRetryCountTwoActualRefreshAttempts() async {
         let events = DiagnosticEventRecorder()
         let fixture = fixture(.cursor) { _ in
@@ -347,7 +390,7 @@ final class CredentialRefreshDiagnosticsTests: XCTestCase {
             writtenToken = { store.loadCredentialCandidates().first?.oauth.accessToken }
         case .codex:
             files.values[path + "/auth.json"] =
-                #"{"tokens":{"access_token":"\#(access)","refresh_token":"\#(refreshToken)","account_id":"fixture-account"}}"#
+                #"{"tokens":{"access_token":"\#(access)","refresh_token":"\#(refreshToken)","id_token":"fixture-id","account_id":"fixture-account"}}"#
             let store = CodexAuthStore(
                 environment: FakeEnvironment([:]),
                 files: files,

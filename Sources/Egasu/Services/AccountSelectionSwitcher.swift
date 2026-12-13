@@ -60,13 +60,15 @@ struct AccountSelectionSwitcher {
             if let recovery {
                 try CodexExplicitSwitchRecovery.apply(recovery, to: selected, in: store, using: switcher)
             } else {
-                try switcher.switchAuthentication(
+                let change = try switcher.switchAuthentication(
                     to: selected,
                     from: store.preferredProfile(family: selected.family),
                     validateCodexDeparture: validateDeparture,
                     validateTarget: validateTarget
                 )
-                store.setPreferred(family: selected.family, profileID: selected.id)
+                if let change {
+                    try CodexExplicitSwitchRecovery.commitSelection(selected, in: store, change: change)
+                }
             }
             return
         }

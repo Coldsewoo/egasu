@@ -3,11 +3,7 @@ import Foundation
 extension AccountCredentialImporter {
     /// 인증 없는 상태와 읽을 수 없는 인증 원문을 구분해 재로그인 세대 비교에 사용.
     nonisolated func readSharedCodexReplacementState() throws -> AccountCredentialVault.Entry? {
-        let path = URL(fileURLWithPath: switcher.sharedHomePath(family: "codex"))
-            .appendingPathComponent("auth.json").path
-        return try LocalTextFileAccessor().readTextIfPresent(path).map {
-            AccountCredentialVault.Entry(credential: $0, claudeOAuthAccount: nil)
-        }
+        try switcher.readSharedCodexFile()
     }
 
     /// 거래에서 확인한 이전·대상 인증 세대만 허용. 이후 외부 로그인으로 바뀌었으면 복구 중단.

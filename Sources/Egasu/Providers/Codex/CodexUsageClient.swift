@@ -65,16 +65,17 @@ struct CodexUsageClient: Sendable {
             throw CodexUsageError.requestFailed(response.statusCode)
         }
         guard let body = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any],
-            let accessToken = body["access_token"] as? String,
-            !accessToken.isEmpty
+            let accessToken = (body["access_token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .nilIfEmpty
         else {
             throw CodexAuthError.tokenExpired
         }
 
         return CodexRefreshResponse(
             accessToken: accessToken,
-            refreshToken: body["refresh_token"] as? String,
-            idToken: body["id_token"] as? String
+            refreshToken: (body["refresh_token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .nilIfEmpty,
+            idToken: (body["id_token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         )
     }
 

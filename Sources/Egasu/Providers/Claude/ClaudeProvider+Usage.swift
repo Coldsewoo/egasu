@@ -357,7 +357,7 @@ extension ClaudeProvider {
         allowAccountInteraction: Bool
     ) async throws -> RefreshedAccess {
         AppLog.info(LogTag.auth("claude"), "token refresh attempt")
-        let decoded: ClaudeRefreshResponse
+        var decoded: ClaudeRefreshResponse
         do {
             let response = try await usageClient.refreshToken(refreshToken, scopes: state.oauth.scopes, config: config)
             if response.statusCode == 400 || response.statusCode == 401 {
@@ -377,6 +377,8 @@ extension ClaudeProvider {
             }
             // decoded.accessToken / refreshToken 로깅 금지 — rotation 발생 사실만 기록.
             decoded = try JSONDecoder().decode(ClaudeRefreshResponse.self, from: response.body)
+            decoded.accessToken = decoded.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !decoded.accessToken.isEmpty else { throw ClaudeUsageError.invalidResponse }
         } catch ClaudeAuthError.credentialsChanged {
             AppDiagnostics.record(.credentialRefresh, result: .bindingChanged, providerID: provider.id)
             throw ClaudeAuthError.credentialsChanged
@@ -392,7 +394,7 @@ extension ClaudeProvider {
         AppDiagnostics.record(.credentialRefresh, result: .success, providerID: provider.id)
         if let scope = decoded.scope { state.oauth.scopes = scope.split(separator: " ").map(String.init) }
         state.oauth.accessToken = decoded.accessToken
-        if let refreshToken = decoded.refreshToken {
+        if let refreshToken = decoded.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
             state.oauth.refreshToken = refreshToken
         }
         if let expiresIn = decoded.expiresIn {
