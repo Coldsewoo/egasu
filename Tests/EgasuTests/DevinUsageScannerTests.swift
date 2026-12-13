@@ -56,6 +56,25 @@ final class DevinUsageScannerTests: XCTestCase {
         }
     }
 
+    func testFutureCopyDoesNotReplaceCurrentRequestUntilItsTimestamp() {
+        let current = DevinUsageScanner.Record(
+            id: "shared",
+            timestamp: now,
+            model: "test-model",
+            tokens: TokenBreakdown(input: 10)
+        )
+        var future = current
+        future.timestamp = now.addingTimeInterval(1)
+        future.tokens = TokenBreakdown(input: 20)
+        for records in [[current, future], [future, current]] {
+            let parsed = DevinUsageScanner.Parsed(records: records)
+            let result = DevinUsageScanner.aggregate(parsed, now: now, pricing: pricing)
+            let later = DevinUsageScanner.aggregate(parsed, now: future.timestamp, pricing: pricing)
+            XCTAssertEqual(result.series.daily.first?.totalTokens, 10)
+            XCTAssertEqual(later.series.daily.first?.totalTokens, 20)
+        }
+    }
+
     func testMessageIDFallbackDeduplicatesCopiesWithoutCollapsingDistinctMessages() throws {
         var first = message(request: nil)
         first["message_id"] = "message-one"

@@ -160,6 +160,80 @@ final class IncrementalJSONLScannerTests: XCTestCase {
         await afterMtimeChange.waitForPendingWritesForTesting()
     }
 
+    func testOlderReplacementEvictsOnlyTheReplacedFileFromMemoryAndDisk() async throws {
+        let base = try makeDirectory("OlderReplacement")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let now = Date()
+        let recent = try makeFile(named: "a.jsonl", contents: "7", in: base, mtime: now)
+        let retained = try makeFile(named: "b.jsonl", contents: "2", in: base, mtime: now.addingTimeInterval(-10))
+        let persistence = JSONLScanCachePersistence(
+            namespace: "test",
+            schemaVersion: 1,
+            directory: base.appendingPathComponent("cache"),
+            writeDebounce: .seconds(60)
+        )
+        let scanner = IncrementalJSONLScanner<Int>(persistence: persistence)
+        let initial = await scanner.items(from: [recent, retained], since: retained.mtime, parse: ParseCounter().parse)
+        XCTAssertEqual(initial, [7, 2])
+        await scanner.flushPendingWrites()
+
+        let pending = try makeFile(named: "a.jsonl", contents: "17", in: base, mtime: now)
+        let updated = await scanner.items(from: [pending], since: retained.mtime, parse: ParseCounter().parse)
+        XCTAssertEqual(updated, [17])
+
+        let restored = try makeFile(named: "a.jsonl", contents: "4", in: base, mtime: now.addingTimeInterval(-20))
+        let parser = ParseCounter()
+        let result = await scanner.scan(from: [restored, retained], since: retained.mtime) { data, _ in
+            parser.parse(data)
+        }
+        XCTAssertEqual(result?.items, [2])
+        XCTAssertEqual(result?.completedFiles, 1)
+        XCTAssertEqual(result?.failedPaths, [])
+        XCTAssertEqual(parser.count, 0)
+        await scanner.flushPendingWrites()
+
+        let disk = try JSONLScanCacheWriter.shared.load(
+            persistence: persistence,
+            identity: "default",
+            itemType: Int.self
+        )
+        XCTAssertNil(disk?.manifest.files[recent.path])
+        XCTAssertEqual(disk?.files[retained.path]?.items, [2])
+    }
+
+    func testPruningAfterMergePreservesAnotherScannersNewerRecord() async throws {
+        let base = try makeDirectory("MergedPruning")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let now = Date()
+        let persistence = JSONLScanCachePersistence(
+            namespace: "test",
+            schemaVersion: 1,
+            directory: base.appendingPathComponent("cache")
+        )
+        let scanner = IncrementalJSONLScanner<Int>(persistence: persistence)
+        let original = try makeFile(named: "a.jsonl", contents: "1", in: base, mtime: now.addingTimeInterval(-20))
+        _ = await scanner.items(from: [original], since: .distantPast, parse: ParseCounter().parse)
+        await scanner.flushPendingWrites()
+
+        let other = IncrementalJSONLScanner<Int>(persistence: persistence)
+        let newer = try makeFile(named: "a.jsonl", contents: "2", in: base, mtime: now)
+        _ = await other.items(from: [newer], since: .distantPast, parse: ParseCounter().parse)
+        await other.flushPendingWrites()
+
+        let unrelated = try makeFile(named: "b.jsonl", contents: "3", in: base, mtime: now)
+        _ = await scanner.items(from: [unrelated], since: .distantPast, parse: ParseCounter().parse)
+        await scanner.flushPendingWrites()
+        _ = await scanner.items(from: [unrelated], since: newer.mtime, parse: ParseCounter().parse)
+        await scanner.flushPendingWrites()
+
+        let disk = try JSONLScanCacheWriter.shared.load(
+            persistence: persistence,
+            identity: "default",
+            itemType: Int.self
+        )
+        XCTAssertEqual(disk?.files[newer.path]?.items, [2])
+    }
+
     func testPersistedCacheInvalidatesOnSchemaVersionChange() async throws {
         let base = try makeDirectory("SchemaInvalidation")
         defer { try? FileManager.default.removeItem(at: base) }

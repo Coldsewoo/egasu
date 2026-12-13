@@ -26,6 +26,25 @@ final class DashboardLiveRowTests: XCTestCase {
         }
     }
 
+    func testTrendTooltipLocalizesLocalAndSharedSources() {
+        let translations: [(LanguageSetting, String, String)] = [
+            (.korean, "Cursor 사용 기록 기준.", "모든 Mac 합산 · Cursor 사용 기록 기준."),
+            (.japanese, "Cursor の使用履歴に基づく値。", "すべての Mac の合計 · Cursor の使用履歴に基づく値。"),
+        ]
+        for (language, local, shared) in translations {
+            L10n.withLanguage(language) {
+                var row = DashboardMetricRow(model: .init(label: "Usage Trend", mark: .chart))
+                XCTAssertNil(row.chartTooltip)
+                row.valueTooltip = WidgetData.cursorUsageHistoryNote
+                XCTAssertEqual(row.chartTooltip, local)
+                row.valueTooltip = UsageHistorySnapshotRenderer.sharedHistoryPrefix + WidgetData.cursorUsageHistoryNote
+                XCTAssertEqual(row.chartTooltip, shared)
+                row.valueTooltip = "Custom source"
+                XCTAssertEqual(row.chartTooltip, "Custom source")
+            }
+        }
+    }
+
     func testSoftLimitTooltipConfirmsCrossingAndKeepsTheUsedQualifierInLeftMode() {
         L10n.withLanguage(.english) {
             for mode in [WidgetDisplayMode.used, .remaining] {

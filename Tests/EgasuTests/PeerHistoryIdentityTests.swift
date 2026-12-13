@@ -228,6 +228,28 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertEqual(total.slices[0].amountUSD, 42, accuracy: 0.001)
     }
 
+    func testRemoteOnlySpendExcludesAccountWideHistory() throws {
+        let now = Date(timeIntervalSince1970: 1_793_249_200)
+        let store = WidgetDataStore(
+            registry: .from([ClaudeProvider(), CursorProvider()]),
+            providers: [],
+            cache: scratchCache(),
+            defaults: makeScratchDefaults("RemoteHistoryScope"),
+            now: { now }
+        )
+        let document = makeDocument(
+            providers: [
+                "claude@11111111": history(day: dayKey(now), tokens: 100, cost: 1),
+                "cursor@22222222": history(day: dayKey(now), tokens: 200, cost: 2),
+            ],
+            identities: nil
+        )
+        try document.validate()
+        store.setPeerHistoryDocuments([document], ownDeviceID: "this-mac")
+
+        XCTAssertEqual(store.remoteOnlySpend.map(\.provider.displayName), ["claude@11111111"])
+    }
+
     func testSeveralRemoteOnlyAccountsFromOneDeviceStayTellableApart() {
         let dataStore = WidgetDataStore(
             registry: makeRegistry(),
