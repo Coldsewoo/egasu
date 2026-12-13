@@ -62,6 +62,13 @@
 "Rename %@" = "Rename %@";
 "Shared Settings" = "Shared Settings";
 "Status" = "Status";
+"Sign-In Failed" = "Sign-In Failed";
+"Cleanup Failed" = "Cleanup Failed";
+"Switch Failed" = "Switch Failed";
+"Removal Failed" = "Removal Failed";
+"Keychain Access Failed" = "Keychain Access Failed";
+"Expanded" = "Expanded";
+"Collapsed" = "Collapsed";
 "The sign-in email is unavailable. Enter an account name." = "The sign-in email is unavailable. Enter an account name.";
 "Try Again" = "Try Again";
 "Turn On" = "Turn On";
