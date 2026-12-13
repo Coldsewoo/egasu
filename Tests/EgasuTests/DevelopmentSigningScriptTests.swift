@@ -127,11 +127,14 @@ final class DevelopmentSigningScriptTests: XCTestCase {
             contentsOf: Self.repositoryRoot.appendingPathComponent("script/build_and_run.sh"),
             encoding: .utf8
         )
-        let build = try XCTUnwrap(source.range(of: "\nswift build -c \"$CONFIG\"\n"))
+        let command = #"swift build -c "$CONFIG" --package-path "$ROOT_DIR""#
+        let build = try XCTUnwrap(source.range(of: "\n\(command)\n"))
+        let lookup = try XCTUnwrap(source.range(of: "$(\(command) --show-bin-path)"))
         let quit = try XCTUnwrap(source.range(of: "os.kill(int(pid), signal.SIGTERM)"))
         let staging = try XCTUnwrap(source.range(of: "\nrm -rf \"$APP_BUNDLE\"\n"))
 
-        XCTAssertLessThan(build.lowerBound, quit.lowerBound, "빌드 실패 시 실행 중인 앱과 진행 중인 토큰 회전 유지")
+        XCTAssertLessThan(build.lowerBound, lookup.lowerBound, "빌드한 저장소에서 산출물 경로 확인")
+        XCTAssertLessThan(lookup.lowerBound, quit.lowerBound, "빌드 실패 시 실행 중인 앱과 진행 중인 토큰 회전 유지")
         XCTAssertLessThan(quit.lowerBound, staging.lowerBound, "번들 교체 전에 종료")
         XCTAssertTrue(source.contains("deadline = time.monotonic() + 25"), "종료를 기다리는 최대 시간")
     }
