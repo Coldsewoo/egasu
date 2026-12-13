@@ -5,7 +5,7 @@ struct PopoverSourceNote: View {
     let text: String
 
     var body: some View {
-        Text(localizedText)
+        Text(Self.localizedText(text))
             .font(.system(size: 10))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -13,7 +13,7 @@ struct PopoverSourceNote: View {
             .frame(maxWidth: .infinity)
     }
 
-    private var localizedText: String {
+    static func localizedText(_ text: String) -> String {
         let sharedHistoryPrefix = UsageHistorySnapshotRenderer.sharedHistoryPrefix
         guard text.hasPrefix(sharedHistoryPrefix) else { return L10n.metrics(text) }
         let source = String(text.dropFirst(sharedHistoryPrefix.count))

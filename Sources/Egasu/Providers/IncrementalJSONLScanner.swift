@@ -101,7 +101,11 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
         var toParse: [JSONLScanning.DiscoveredFile] = []
         for file in files {
             guard !Task.isCancelled else { return nil }
-            guard file.mtime >= since else { continue }
+            guard file.mtime >= since else {
+                // 같은 경로에 오래된 원장을 복원하면 교체 전의 최근 기록도 제외.
+                nextCache[file.path] = nil
+                continue
+            }
             if let cached = currentCache[file.path], cached.size == file.size, cached.mtime == file.mtime {
                 let canReuse = canReuseCachedFile?(file.path) ?? true
                 guard !Task.isCancelled else { return nil }
@@ -139,12 +143,9 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
             nextCache[file.path] = CachedFile(size: file.size, mtime: file.mtime, items: parsed)
             parsedPaths.insert(file.path)
         }
-        for (path, cached) in currentCache where nextCache[path] == nil {
-            dirtyRemovals[cacheIdentity, default: [:]][path] = JSONLScanCacheFileMetadata(
-                size: cached.size,
-                mtime: cached.mtime,
-                recordFileName: JSONLScanCachePaths.recordFileName(path: path)
-            )
+        for path in currentCache.keys where nextCache[path] == nil {
+            dirtyUpsertPaths[cacheIdentity]?.remove(path)
+            dirtyRemovals[cacheIdentity, default: [:]][path] = persistedMetadata[cacheIdentity]?[path]
         }
         caches[cacheIdentity] = nextCache
         unreportedRestoredPaths[cacheIdentity]?.formIntersection(nextCache.keys)
@@ -373,13 +374,24 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
                     removals: removalSnapshot
                 )
             )
-            guard writeGenerations[identity] == generation else { return }
-            persistedMetadata[identity] = result.manifest.files
-            dirtyUpsertPaths[identity, default: []].subtract(result.acceptedUpsertPaths)
+            // 쓰기는 직렬 실행. 저장 중 새 조회가 시작돼도 실제 저장한 버전으로 삭제 기준 갱신.
             for path in removalSnapshot.keys {
                 dirtyRemovals[identity]?[path] = nil
+                persistedMetadata[identity]?[path] = nil
             }
+            for path in result.acceptedUpsertPaths {
+                let written = result.manifest.files[path]
+                persistedMetadata[identity, default: [:]][path] = written
+                if caches[identity]?[path] == nil {
+                    dirtyRemovals[identity, default: [:]][path] = written
+                }
+            }
+            guard writeGenerations[identity] == generation else { return }
+            dirtyUpsertPaths[identity, default: []].subtract(result.acceptedUpsertPaths)
             invalidPersistenceIdentities.remove(identity)
+            if !dirtyRemovals[identity, default: [:]].isEmpty {
+                scheduleWrite(identity: identity)
+            }
             AppLog.debug(
                 .cache,
                 "persisted \(result.acceptedUpsertPaths.count) changed / \(result.manifest.files.count) retained \(persistence.namespace) log files"

@@ -56,6 +56,60 @@ final class JSONLScanCachePruneTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: locked.path))
     }
 
+    func testPruningDuringWriteRemovesOnlyTheExpiredFile() async throws {
+        try await checkPruningDuringWrite(includeRecent: true)
+    }
+
+    func testPruningDuringWriteAlsoCleansUpWithoutAnotherFileToSave() async throws {
+        try await checkPruningDuringWrite(includeRecent: false)
+    }
+
+    private func checkPruningDuringWrite(includeRecent: Bool) async throws {
+        persistence.writeDebounce = .milliseconds(50)
+        try FileManager.default.createDirectory(at: persistence.directory, withIntermediateDirectories: true)
+        let old = base.appendingPathComponent("a.jsonl")
+        try Data("1".utf8).write(to: old)
+        try FileManager.default.setAttributes([.modificationDate: cutoff], ofItemAtPath: old.path)
+        try Data("2".utf8).write(to: base.appendingPathComponent("b.jsonl"))
+        let files = JSONLScanning.jsonlFiles(under: base)
+        guard files.count == 2 else { return XCTFail("Expected two source files") }
+
+        // writer가 권한 설정을 마친 뒤 잠금을 기다리는 동안 다음 조회에서 첫 파일 제외.
+        let lock = JSONLScanCachePaths.lockURL(persistence: persistence, identity: "default")
+        let descriptor = open(lock.path, O_CREAT | O_RDWR, 0o700)
+        guard descriptor >= 0 else { return XCTFail("Failed to create cache lock") }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_SH) == 0 else { return XCTFail("Failed to lock cache") }
+        let scanner = IncrementalJSONLScanner<Int>(persistence: persistence)
+        let initial = await scanner.items(from: [files[0]], since: .distantPast, parse: ParseCounter().parse)
+        XCTAssertEqual(initial, [1])
+
+        let writing = Task { await scanner.flushPendingWrites() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        var info = stat()
+        while true {
+            guard fstat(descriptor, &info) == 0 else { return XCTFail("Failed to read cache lock") }
+            if info.st_mode & 0o777 == 0o600 { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("Writer did not reach the lock") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        let next = includeRecent ? files : [files[0]]
+        let current = await scanner.items(from: next, since: files[1].mtime, parse: ParseCounter().parse)
+        XCTAssertEqual(current, includeRecent ? [2] : [])
+        guard flock(descriptor, LOCK_UN) == 0 else { return XCTFail("Failed to unlock cache") }
+        await writing.value
+        await scanner.waitForPendingWritesForTesting()
+
+        let disk = try JSONLScanCacheWriter.shared.load(
+            persistence: persistence,
+            identity: "default",
+            itemType: Int.self
+        )
+        XCTAssertNil(disk?.manifest.files[files[0].path])
+        XCTAssertEqual(disk?.files[files[1].path]?.items, includeRecent ? [2] : nil)
+    }
+
     private var cutoff: Date {
         Date().addingTimeInterval(-JSONLScanCachePaths.staleIdentityRetention)
     }

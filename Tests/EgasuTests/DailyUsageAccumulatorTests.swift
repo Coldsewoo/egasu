@@ -36,6 +36,27 @@ final class DailyUsageAccumulatorTests: XCTestCase {
         XCTAssertEqual(models["opus"]?.totalTokens, 10)
     }
 
+    func testModelCaseDifferencesMergeBeforeCloudValidation() throws {
+        let day = "2026-12-01"
+        var native = DailyUsageAccumulator()
+        native.add(day: day, tokens: 10, cost: 1, model: "GLM-5.2")
+        var shared = DailyUsageAccumulator()
+        shared.add(day: day, tokens: 25, cost: 2, model: "glm-5.2")
+        let history = try XCTUnwrap(DailyUsageAccumulator.merged([native.build(), shared.build()])?.usageHistory)
+        let document = UsageHistoryDocument(
+            deviceID: "mac",
+            deviceName: "Mac",
+            updatedAt: Date(),
+            providers: ["claude": history]
+        )
+        try document.validate()
+        let models = try XCTUnwrap(history.modelUsage?.daily.first?.models)
+        XCTAssertEqual(models.count, 1)
+        XCTAssertEqual(models.first?.model, "glm-5.2")
+        XCTAssertEqual(models.first?.totalTokens, 35)
+        XCTAssertEqual(models.first?.costUSD, 3)
+    }
+
     func testUnknownModelMetadataAloneDoesNotCreateUsage() {
         var accumulator = DailyUsageAccumulator()
         accumulator.addUnknownModel(day: "2024-06-02", model: "mystery-model")

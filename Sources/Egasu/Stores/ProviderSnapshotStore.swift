@@ -441,7 +441,8 @@ final class ProviderSnapshotStore {
     ) -> [(provider: Provider, snapshot: ProviderSnapshot)] {
         remoteOnly.compactMap { entry in
             guard let familyProvider = registry.provider(id: entry.family),
-                let descriptor = registry.historyDescriptorsByProvider[entry.family]
+                let descriptor = registry.historyDescriptorsByProvider[entry.family],
+                descriptor.scope == .machineLocal
             else { return nil }
             let history = UsageHistoryAggregator.mergeHistories(entry.histories, now: now)
             guard !history.series.daily.isEmpty || history.hasRejectedNumericContributions else { return nil }

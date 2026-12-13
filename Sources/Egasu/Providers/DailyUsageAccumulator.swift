@@ -30,7 +30,8 @@ struct DailyUsageAccumulator {
         totalCost.add(cost)
         tokensByDay[day, default: 0] += tokens
         costByDay[day, default: UsageCostTotal()].add(cost)
-        modelsByDay[day, default: [:]][model, default: ModelAccumulator()].add(tokens: tokens, costUSD: cost)
+        modelsByDay[day, default: [:]][model.lowercased(), default: ModelAccumulator()]
+            .add(model: model, tokens: tokens, costUSD: cost)
     }
 
     mutating func rejectNumericRow() {
@@ -118,16 +119,18 @@ struct DailyUsageAccumulator {
     }
 
     private struct ModelAccumulator {
+        var spelling = SpendTileMapper.SpellingVote()
         var tokens = 0
         var cost = UsageCostTotal()
 
-        mutating func add(tokens: Int, costUSD: Double?) {
+        mutating func add(model: String, tokens: Int, costUSD: Double?) {
+            spelling.note(model, weight: tokens)
             self.tokens += tokens
             cost.add(costUSD)
         }
 
         func entry(model: String) -> ModelUsageEntry {
-            ModelUsageEntry(model: model, totalTokens: tokens, costUSD: cost.value)
+            ModelUsageEntry(model: spelling.best ?? model, totalTokens: tokens, costUSD: cost.value)
         }
     }
 }
