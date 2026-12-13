@@ -72,6 +72,17 @@ final class TokenExpiryReminderTests: XCTestCase {
         XCTAssertNil(reminders.notice(for: snapshot, profileID: nil, now: now))
     }
 
+    func testExternalExpiryMessageNamesTheCLIForEachProvider() throws {
+        let reminders = TokenExpiryReminders(defaults: defaults())
+        let now = expiry.addingTimeInterval(-3600)
+        for name in ["Grok", "Kimi"] {
+            var account = snapshot(name.lowercased())
+            account.displayName = name
+            let notice = try XCTUnwrap(reminders.notice(for: account, profileID: nil, now: now))
+            XCTAssertTrue(notice.message.contains(L10n.dashboard("Sign in again using the %@ CLI.", name)))
+        }
+    }
+
     func testNoReminderFromCacheFailedAuthenticationOrUnverifiedQuota() throws {
         let reminders = TokenExpiryReminders(defaults: defaults())
         let now = expiry.addingTimeInterval(-3600)

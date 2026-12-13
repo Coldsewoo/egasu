@@ -14,7 +14,15 @@ struct AccountDetailView: View {
     var body: some View {
         if let provider = container.accountManagementProvider(id: accountID) {
             VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
-                if let problemMessage { ProblemCard(message: problemMessage) }
+                if let problemMessage {
+                    ProblemCard(message: problemMessage)
+                } else if dataStore.localSnapshots[accountID]?.credentialExpiry != nil {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        if let notice = container.tokenExpiryNotice(for: accountID, now: max(.now, context.date)) {
+                            ProblemCard(message: notice.message, isUpcoming: true)
+                        }
+                    }
+                }
                 AccountMetricSettingsCard(
                     title: L10n.accounts("Account Settings"),
                     metrics: layout.accountSettingsMetrics(for: accountID),
@@ -222,14 +230,15 @@ struct AccountMetricRow<Grip: View>: View {
 /// 계정에 손볼 일이 있을 때 맨 위 카드.
 struct ProblemCard: View {
     let message: String
+    var isUpcoming = false
 
     var body: some View {
         Label {
             Text(message)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Theme.notice)
+            Image(systemName: isUpcoming ? "clock" : "exclamationmark.triangle.fill")
+                .foregroundStyle(isUpcoming ? Theme.iconGray : Theme.notice)
         }
         .font(.system(size: 13))
         .frame(maxWidth: .infinity, alignment: .leading)
