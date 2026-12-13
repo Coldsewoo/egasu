@@ -56,7 +56,10 @@ extension DesktopWidgetContent {
         let page = accountIDs.prefix(max(0, maximumAccounts)).map { id in
             let account = accounts.first { $0.id == id }
             let selected = metricsByAccount[id] ?? []
-            let metrics = account?.metrics.filter { selected.contains($0.id) } ?? []
+            let metrics =
+                account?.metrics.filter {
+                    selected.contains($0.id) && ($0.value != nil || $0.detail != nil)
+                } ?? []
             let visible = Array(metrics.prefix(max(0, maximumMetrics)))
             remainingMetrics += metrics.count - visible.count
             return DesktopSelectedAccount(id: id, account: account, metrics: visible)

@@ -50,6 +50,38 @@ final class DesktopWidgetSupportTests: XCTestCase {
         XCTAssertEqual(page.remainingMetrics, 1)
     }
 
+    func testExpiredForecastFreesSpaceForSelectedMetricsWithoutInflatingOverflow() {
+        let watch = DesktopWidgetMetric(
+            id: "codex.resetWatch",
+            name: "Reset Watch",
+            value: "60%",
+            forecastExpiry: .init(date: now, value: nil)
+        )
+        let today = DesktopWidgetMetric(id: "codex.today", name: "Today", value: "$0")
+        let trend = DesktopWidgetMetric(id: "codex.trend", name: "Usage Trend", detail: "Yesterday")
+        let shared = DesktopWidgetAccountID.shared(providerID: "codex")
+        let content = content([account(shared, [watch, today, trend])]).presented(at: now)
+        let selections = [watch, today, trend].map { selection(shared, $0.id) }
+
+        let small = content.selectedAccounts(selections, maximumAccounts: 2, maximumMetrics: 1)
+        XCTAssertEqual(small.accounts.first?.metrics, [today])
+        XCTAssertEqual(small.remainingMetrics, 1)
+
+        let medium = content.selectedAccounts(selections, maximumAccounts: 2, maximumMetrics: 2)
+        XCTAssertEqual(medium.accounts.first?.metrics, [today, trend])
+        XCTAssertEqual(medium.remainingMetrics, 0)
+    }
+
+    func testUnreportedSelectionsKeepAccountWithoutShowingUnselectedMetrics() {
+        let empty = DesktopWidgetMetric(id: "empty", name: "Empty")
+        let content = content([account("work", [empty, weekly])])
+        let page = content.selectedAccounts([selection("work", empty.id)], maximumAccounts: 2, maximumMetrics: 1)
+
+        XCTAssertEqual(page.accounts.first?.account?.id, "work")
+        XCTAssertEqual(page.accounts.first?.metrics, [])
+        XCTAssertEqual(page.remainingMetrics, 0)
+    }
+
     func testRemovedAccountAndHiddenMetricRetainSlotsWithoutSubstitutingOtherValues() {
         let content = content([account("present", [session, weekly])])
         let selections = [selection("removed", weekly.id), selection("present", "hidden")]
