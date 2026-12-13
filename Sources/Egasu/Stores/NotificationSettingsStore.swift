@@ -21,6 +21,25 @@ final class NotificationSettingsStore {
         }
     }
 
+    private static let claudeCreditExpiryKey = "openusage.notifications.claudeCreditExpiry"
+    private static let antigravityCreditExpiryKey = "openusage.notifications.antigravityCreditExpiry"
+    var onProviderCreditExpiryChange: (@MainActor () -> Void)?
+    var claudeCreditExpiry: Bool {
+        didSet {
+            guard oldValue != claudeCreditExpiry else { return }
+            defaults.set(claudeCreditExpiry, forKey: Self.claudeCreditExpiryKey)
+            onProviderCreditExpiryChange?()
+        }
+    }
+
+    var antigravityCreditExpiry: Bool {
+        didSet {
+            guard oldValue != antigravityCreditExpiry else { return }
+            defaults.set(antigravityCreditExpiry, forKey: Self.antigravityCreditExpiryKey)
+            onProviderCreditExpiryChange?()
+        }
+    }
+
     var onCodexResetWatchChange: (@MainActor () -> Void)?
     var onAntigravityResetWatchChange: (@MainActor () -> Void)?
 
@@ -84,7 +103,9 @@ final class NotificationSettingsStore {
         self.useItOrLoseIt = defaults.bool(forKey: PaceMilestone.useItOrLoseIt.settingKey, default: false)
         self.weeklyMonthlyResetReminders = defaults.bool(forKey: Self.quotaResetKey)
         self.quotaRecovered = defaults.bool(forKey: PaceMilestone.quotaRecovered.settingKey)
+        self.claudeCreditExpiry = defaults.bool(forKey: Self.claudeCreditExpiryKey)
         self.codexCreditExpiry = defaults.bool(forKey: Self.creditExpiryKey)
+        self.antigravityCreditExpiry = defaults.bool(forKey: Self.antigravityCreditExpiryKey)
         self.codexResetWatch = defaults.bool(forKey: Self.codexResetWatchKey, default: false)
         self.antigravityResetWatch = defaults.bool(forKey: Self.antigravityResetWatchKey, default: false)
     }
@@ -101,7 +122,7 @@ final class NotificationSettingsStore {
 
     /// trigger 하나 이상 on 여부 — 권한 요청 시점과 Settings 권한 notice 표시 판단에 사용
     var anyEnabled: Bool {
-        weeklyMonthlyResetReminders || codexCreditExpiry || PaceMilestone.allCases.contains(where: isOn)
-            || codexResetWatch || antigravityResetWatch
+        weeklyMonthlyResetReminders || claudeCreditExpiry || codexCreditExpiry || antigravityCreditExpiry
+            || PaceMilestone.allCases.contains(where: isOn) || codexResetWatch || antigravityResetWatch
     }
 }

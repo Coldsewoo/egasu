@@ -222,6 +222,11 @@
 "Show Metric Labels" = "Show Metric Labels";
 "Show Account Names" = "Show Account Names";
 "Show Reset Countdown" = "Show Reset Countdown";
+"Claude Reset Credit Expiry" = "Claude Reset Credit Expiry";
+"Notify 24 and 12 hours before an unused Claude reset credit expires." = "Notify 24 and 12 hours before an unused Claude reset credit expires.";
 "Codex Reset Credit Expiry" = "Codex Reset Credit Expiry";
 "Notify 24 and 12 hours before an unused Codex reset credit expires." = "Notify 24 and 12 hours before an unused Codex reset credit expires.";
 "An unused reset credit expires in %lld hours." = "An unused reset credit expires in %lld hours.";
+"Antigravity Banked Reset Expiry" = "Antigravity Banked Reset Expiry";
+"Notify 24 and 12 hours before an unused Antigravity banked reset expires." = "Notify 24 and 12 hours before an unused Antigravity banked reset expires.";
+"One or more unused resets expire in %lld hours." = "One or more unused resets expire in %lld hours.";

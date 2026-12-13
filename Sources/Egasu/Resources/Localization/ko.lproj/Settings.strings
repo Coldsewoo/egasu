@@ -222,6 +222,11 @@
 "Show Metric Labels" = "지표명 표시";
 "Show Account Names" = "계정명 표시";
 "Show Reset Countdown" = "초기화까지 남은 시간 표시";
+"Claude Reset Credit Expiry" = "Claude 초기화권 만료 알림";
+"Notify 24 and 12 hours before an unused Claude reset credit expires." = "미사용 Claude 초기화권이 만료되기 24시간 전과 12시간 전에 알립니다.";
 "Codex Reset Credit Expiry" = "Codex 초기화권 만료 알림";
 "Notify 24 and 12 hours before an unused Codex reset credit expires." = "미사용 Codex 초기화권이 만료되기 24시간 전과 12시간 전에 알립니다.";
 "An unused reset credit expires in %lld hours." = "미사용 초기화권이 %lld시간 후 만료됩니다.";
+"Antigravity Banked Reset Expiry" = "Antigravity 보관 초기화권 만료 알림";
+"Notify 24 and 12 hours before an unused Antigravity banked reset expires." = "Antigravity에 보관된 초기화권이 만료되기 24시간 전과 12시간 전에 알립니다.";
+"One or more unused resets expire in %lld hours." = "미사용 초기화권이 %lld시간 후 만료됩니다.";

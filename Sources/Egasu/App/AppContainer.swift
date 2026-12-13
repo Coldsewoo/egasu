@@ -248,6 +248,9 @@ final class AppContainer {
                 || accountSwitch?.blocksRefresh(for: providerID, trigger: trigger) == true
         }
         let quotaResetReminders = QuotaResetReminders()
+        let creditReminders = ProviderCreditExpiryReminders(settings: notificationSettings) {
+            [weak enablement] in enablement?.isEnabled($0) == true
+        }
         dataStore.onRefreshOutcome = {
             [weak telemetry, weak softLimitCoordinator] providerID, outcome, category, trigger, degraded in
             telemetry?.record(
@@ -259,12 +262,16 @@ final class AppContainer {
             )
             if outcome == .failed {
                 quotaResetReminders.refreshFailed(for: providerID, category: category)
+                if category == .authExpired || category == .authInvalid || category == .notLoggedIn {
+                    creditReminders.invalidate([providerID])
+                }
                 softLimitCoordinator?.invalidate(providerID: providerID)
             }
         }
         softLimitSettings.onChange = { [weak softLimitCoordinator] in softLimitCoordinator?.settingsDidChange() }
         dataStore.onQuotaInvalidated = { [weak softLimitCoordinator, weak usageTimer] providerIDs in
             quotaResetReminders.invalidate(providerIDs)
+            creditReminders.invalidate(providerIDs)
             softLimitCoordinator?.accountsDidChange(providerIDs)
             usageTimer?.invalidate(providerIDs: providerIDs)
         }
@@ -274,6 +281,21 @@ final class AppContainer {
                 weak accountRecommendationSettings, weak dataStore
             ] snapshot, descriptors, trigger in
             quotaResetReminders.receivedSnapshot(snapshot)
+            let card = snapshot.providerID
+            if ProviderAccountID.family(of: card) == "claude",
+                case .account(let identity) = dataStore?.claimRefreshBinding(providerID: card)
+            {
+                creditReminders.receivedSnapshot(
+                    snapshot,
+                    catalogIdentity: identity,
+                    accountName: { [weak dataStore] in
+                        guard dataStore?.claimRefreshBinding(providerID: card) == .account(identity) else { return nil }
+                        return dataStore?.resolveDisplayName?(card)
+                    }
+                )
+            } else {
+                creditReminders.receivedSnapshot(snapshot, catalogIdentity: nil)
+            }
             softLimitCoordinator?.receive(snapshot, descriptors: descriptors)
             Task { [weak softLimitCoordinator] in await softLimitCoordinator?.check(providerID: snapshot.providerID) }
             usageTimer?.receive(snapshot, trigger: trigger)
@@ -313,9 +335,11 @@ final class AppContainer {
         )
         antigravityBankedResetClaim.onInventory = { [weak dataStore] state in
             dataStore?.updateBankedResets(origin: state.origin, resets: state.resets)
+            creditReminders.updateAfterClaim(state)
         }
         antigravityBankedResetClaim.onLoginChanged = { [weak dataStore] origin in
             dataStore?.updateBankedResets(origin: origin, resets: nil)
+            creditReminders.invalidateBankedLogin(origin)
         }
 
         self.privacy = MenuBarPrivacyStore()
