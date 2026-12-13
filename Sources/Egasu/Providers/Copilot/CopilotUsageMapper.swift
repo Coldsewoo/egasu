@@ -27,7 +27,8 @@ enum CopilotUsageMapper {
         let isKnownFree = body["access_type_sku"] as? String == "free_limited_copilot"
         let plan = isKnownFree ? "Free" : planLabel(body["copilot_plan"])
         let resetsAt =
-            parseResetDate(body["quota_reset_date"])
+            parseResetDate(body["quota_reset_date_utc"])
+            ?? parseResetDate(body["quota_reset_date"])
             ?? parseResetDate(body["limited_user_reset_date"])
 
         var lines: [MetricLine] = []
@@ -126,12 +127,16 @@ enum CopilotUsageMapper {
             return nil
         }
 
+        // 지표별 Unix 초가 계정 시각보다 우선. 0은 미지정이며 4자리 연도 범위를 벗어난 값은 제외.
+        let quotaReset = ProviderParse.number(snapshot["quota_reset_at"]).flatMap { seconds in
+            seconds > 0 && seconds < 253_402_300_800 ? Date(timeIntervalSince1970: seconds) : nil
+        }
         return .progress(
             label: label,
             used: usedPercent,
             limit: 100,
             format: .percent,
-            resetsAt: resetsAt,
+            resetsAt: quotaReset ?? resetsAt,
             periodDurationMs: periodMs
         )
     }
@@ -188,7 +193,7 @@ enum CopilotUsageMapper {
         return raw.titleCased(separator: { $0 == "_" || $0 == " " || $0 == "-" }, lowercasingTail: true)
     }
 
-    /// reset timestamp 파싱. 유료 tier는 ISO-8601 datetime(`quota_reset_date`, 소수점 초 포함 가능) — 공유 `EgasuISO8601` normalizer 처리. 무료 tier는 bare `yyyy-MM-dd`(`limited_user_reset_date`) — 여기 남은 유일한 Copilot 전용 fallback.
+    /// 계정 초기화 시각이 날짜만 포함하면 UTC 자정으로 해석.
     private static func parseResetDate(_ value: Any?) -> Date? {
         guard let raw = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
