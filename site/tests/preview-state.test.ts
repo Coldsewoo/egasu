@@ -50,37 +50,39 @@ const source = (path: string): string => readFileSync(new URL(`../../Sources/Ega
 const englishSource = (path: string): string => source(path)
   .replace(/\bL10n\.\w+\(\s*("(?:\\.|[^"\\])*")\s*\)/g, '$1');
 
-function nativeCodexCreditExpiry() {
+function nativeCodexCreditExpiryLabel() {
   const label = englishSource('Stores/CodexCreditExpiryReminders.swift')
     .match(/static var label:\s*String\s*\{\s*"([^"]+)"\s*\}/)?.[1];
-  const info = englishSource('Views/Settings/SettingsAlertsTab.swift')
-    .match(/Toggle\(isOn:\s*\$notifications\.codexCreditExpiry\)\s*\{\s*SettingsTitle\(\s*title:\s*CodexCreditExpiryReminders\.label,\s*info:\s*"([^"]+)"/)?.[1];
   assert.ok(label);
-  assert.ok(info);
-  return { label, info };
+  return label;
 }
 
-test('Codex reset credit expiry mirrors the native toggle and saved choice', () => {
-  const native = nativeCodexCreditExpiry();
+test('reset expiry toggles mirror native settings and preserve independent choices', () => {
+  const alerts = englishSource('Views/Settings/SettingsAlertsTab.swift')
+    .replace('CodexCreditExpiryReminders.label', `"${nativeCodexCreditExpiryLabel()}"`);
+  const native = [...alerts.matchAll(/Toggle\(isOn:\s*\$notifications\.(\w+CreditExpiry)\)\s*\{\s*SettingsTitle\(\s*title:\s*"([^"]+)",\s*info:\s*"([^"]+)"/g)]
+    .map(([, id, label, info]) => ({ id, label, info, control: { kind: 'toggle', on: false } }));
+  const ids = ['claudeCreditExpiry', 'codexCreditExpiry', 'antigravityCreditExpiry'];
+  assert.deepEqual(native.map((row) => row.id), ids);
   const group = settingGroups.find((group) => group.id === 'notifications');
   assert.ok(group);
-  const index = group.rows.findIndex((row) => row.id === 'codexCreditExpiry');
-  assert.ok(index > 0);
-  const row = group.rows[index];
-  assert.equal(group.rows[index - 1]?.id, 'quotaRecovered');
-  assert.equal(group.rows[index + 1]?.id, 'codexResetWatch');
-  assert.equal(row.label, native.label);
-  assert.equal(row.info, native.info);
-  assert.deepEqual(row.control, { kind: 'toggle', on: false });
-  assert.match(source('Stores/NotificationSettingsStore.swift'),
-    /self\.codexCreditExpiry = defaults\.bool\(forKey: Self\.creditExpiryKey\)/);
+  const index = group.rows.findIndex((row) => row.id === 'quotaRecovered') + 1;
+  assert.deepEqual(group.rows.slice(index, index + ids.length), native);
+  assert.equal(group.rows[index + ids.length]?.id, 'codexResetWatch');
+  const store = source('Stores/NotificationSettingsStore.swift');
   const initial = initialPreviewState();
-  assert.equal(initial.preferences.codexCreditExpiry, false);
-  const changed = changePreference(initial, 'codexCreditExpiry', true);
-  const restored = restorePreviewState(JSON.parse(JSON.stringify(changed)));
-  assert.equal(restored.preferences.codexCreditExpiry, true);
-  assert.equal(restored.preferences.quotaRecovered, false);
-  assert.equal(restored.preferences.codexResetWatch, false);
+  const legacy = restorePreviewState({ preferences: { codexCreditExpiry: true }, activeAccounts: {} });
+  for (const id of ids) {
+    const key = id === 'codexCreditExpiry' ? 'creditExpiryKey' : `${id}Key`;
+    assert.ok(store.includes(`self.${id} = defaults.bool(forKey: Self.${key})`));
+    assert.equal(initial.preferences[id], false);
+    assert.equal(legacy.preferences[id], id === 'codexCreditExpiry');
+    const changed = changePreference(initial, id, true);
+    const restored = restorePreviewState(JSON.parse(JSON.stringify(changed)));
+    for (const other of [...ids, 'quotaRecovered', 'codexResetWatch']) {
+      assert.equal(restored.preferences[other], other === id);
+    }
+  }
 });
 
 test('Settings follows the native tab order and covers its named sections', () => {
@@ -141,7 +143,7 @@ test('Settings matches native control names within each tab', () => {
     const native = controlsIn(`Settings${tab}Tab`).concat(sectionsByTab[tab].flatMap(controlsIn))
       .filter((label) => !(tab === 'General' && label === 'iCloud Sync'));
     if (tab === 'Alerts') {
-      native.push(recoveryLabel, nativeCodexCreditExpiry().label, ...(resetWatchLabels ?? []), ...conditions.flatMap(([, name]) => [
+      native.push(recoveryLabel, nativeCodexCreditExpiryLabel(), ...(resetWatchLabels ?? []), ...conditions.flatMap(([, name]) => [
         `${name}, Show in Priority`, `${name}, Receive Alerts`,
       ]));
     }
