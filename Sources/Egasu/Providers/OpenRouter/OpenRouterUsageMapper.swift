@@ -34,7 +34,8 @@ enum OpenRouterUsageMapper {
     /// 키의 기간별 지출·선택적 상한·요금제 이름 생성.
     static func keyMetrics(
         from data: [String: Any],
-        includePeriodUsage: Bool = true
+        includePeriodUsage: Bool = true,
+        now: Date = Date()
     ) -> (plan: String?, lines: [MetricLine], hasInvalidKeyLimit: Bool) {
         var lines: [MetricLine] = []
         var hasInvalidKeyLimit = false
@@ -49,12 +50,15 @@ enum OpenRouterUsageMapper {
         if let limit = ProviderParse.number(data["limit"]), limit > 0 {
             // `usage`는 전체 기간 누적액 — 현재 한도 창의 잔여액으로만 사용량 계산.
             if let remaining = ProviderParse.number(data["limit_remaining"]) {
+                let reset = keyLimitReset(from: data, now: now)
                 lines.append(
                     .progress(
                         label: "Key Limit",
                         used: max(0, limit - max(0, remaining)),
                         limit: limit,
-                        format: .dollars
+                        format: .dollars,
+                        resetsAt: reset.date,
+                        periodDurationMs: reset.durationMs
                     )
                 )
             } else {
@@ -64,6 +68,31 @@ enum OpenRouterUsageMapper {
 
         let plan = (data["is_free_tier"] as? Bool).map { $0 ? "Free tier" : "Pay as you go" }
         return (plan, lines, hasInvalidKeyLimit)
+    }
+
+    private static func keyLimitReset(from data: [String: Any], now: Date) -> (date: Date?, durationMs: Int?) {
+        // `api_key`는 관리자가 적용한 예산이며 키 자체의 상한은 `key_limit`만 해당.
+        var budgets = data["budgets"] as? [[String: Any]] ?? []
+        if let effective = data["effective_budget"] as? [String: Any] { budgets.append(effective) }
+        let budget = budgets.first { $0["scope"] as? String == "key_limit" }
+        let interval = data["limit_reset"] ?? budget?["reset_interval"]
+        guard !(interval is NSNull) else { return (nil, nil) }
+        let reported = (budget?["resets_at"] as? String).flatMap(EgasuISO8601.date(from:)).flatMap {
+            $0 > now ? $0 : nil
+        }
+
+        let component: Calendar.Component
+        switch interval as? String {
+        case "daily": component = .day
+        case "weekly": component = .weekOfYear
+        case "monthly": component = .month
+        default: return (reported, nil)
+        }
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = .gmt
+        guard let window = calendar.dateInterval(of: component, for: now) else { return (reported, nil) }
+        if let reported, reported != window.end { return (reported, nil) }
+        return (window.end, Int(window.duration * 1_000))
     }
 
     private static func appendSpend(_ value: Any?, label: String, into lines: inout [MetricLine]) {

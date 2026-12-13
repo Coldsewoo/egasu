@@ -119,7 +119,11 @@ final class OpenRouterProvider: ProviderRuntime {
             isManagementKey =
                 ProviderParse.bool(data["is_management_key"]) == true
                 || ProviderParse.bool(data["is_provisioning_key"]) == true
-            let mapped = OpenRouterUsageMapper.keyMetrics(from: data, includePeriodUsage: !isManagementKey)
+            let mapped = OpenRouterUsageMapper.keyMetrics(
+                from: data,
+                includePeriodUsage: !isManagementKey,
+                now: now()
+            )
             plan = mapped.plan
             lines += mapped.lines
             hasInvalidKeyLimit = mapped.hasInvalidKeyLimit
@@ -140,7 +144,13 @@ final class OpenRouterProvider: ProviderRuntime {
                 localContext: "key metadata unavailable; period statistics omitted"
             )
         }
-        if !Task.isCancelled, credits.failureError != nil || (credits.isAuthFailure && isManagementKey) {
+        let warnForCredits =
+            switch credits {
+            case .success: false
+            case .authFailure(let status): isManagementKey || status != 403
+            case .failed: true
+            }
+        if !Task.isCancelled, warnForCredits {
             hasUnavailableStatistics = true
             AppDiagnostics.record(
                 .historyScan,
@@ -271,7 +281,7 @@ final class OpenRouterProvider: ProviderRuntime {
     private func load(_ call: () async throws -> HTTPResponse) async -> EndpointResult {
         do {
             let response = try await call()
-            if response.statusCode == 401 || response.statusCode == 403 { return .authFailure }
+            if response.statusCode == 401 || response.statusCode == 403 { return .authFailure(response.statusCode) }
             guard (200..<300).contains(response.statusCode) else {
                 return .failed(.requestFailed(response.statusCode))
             }
@@ -294,7 +304,7 @@ extension OpenRouterProvider: APIKeyManaging {
 
 private enum EndpointResult {
     case success([String: Any])
-    case authFailure
+    case authFailure(Int)
     case failed(OpenRouterUsageError)
 
     var isAuthFailure: Bool {

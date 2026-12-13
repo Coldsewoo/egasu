@@ -30,6 +30,38 @@ final class QuotaResetReminderScopeTests: XCTestCase {
         }
     }
 
+    func testCursorExtraUsageRequiresAMonthlyPeriodAndAllowsDaylightSavingOffsets() throws {
+        let runtime = CursorProvider()
+        func scheduled(from start: String?, to end: String) throws -> [ScheduledReminder] {
+            var monthly: [String: Any] = ["usedCents": 100, "limitCents": 500, "resetsAt": end]
+            monthly["periodStart"] = start
+            let line = try XCTUnwrap(CursorProvider.additionalUsage(["monthlyUsage": monthly]))
+            let reset = try XCTUnwrap(EgasuISO8601.date(from: end))
+            let observed = reset.addingTimeInterval(-48 * 3600)
+            var snapshot = ProviderSnapshot.make(
+                provider: runtime.provider,
+                plan: nil,
+                lines: [line],
+                refreshedAt: observed
+            )
+            snapshot.producedByIdentityKey = "account-a"
+            return QuotaResetReminders.reminders(
+                for: snapshot,
+                descriptors: runtime.widgetDescriptors,
+                account: "Cursor",
+                now: observed,
+                accountIdentity: "account-a"
+            )
+        }
+
+        let end = "2027-04-01T04:00:00Z"
+        XCTAssertTrue(try scheduled(from: nil, to: end).isEmpty)
+        XCTAssertTrue(try scheduled(from: "2027-03-25T04:00:00Z", to: end).isEmpty)
+        XCTAssertTrue(try scheduled(from: "2027-03-01T06:00:00Z", to: end).isEmpty)
+        XCTAssertEqual(try scheduled(from: "2027-03-01T05:00:00Z", to: end).count, 2)
+        XCTAssertEqual(try scheduled(from: "2027-11-01T04:00:00Z", to: "2027-12-01T05:00:00Z").count, 2)
+    }
+
     func testUnsupportedProvidersNeverScheduleWeeklyOrMonthlyReminders() {
         let reset = now.addingTimeInterval(172_800)
         for id in unsupported {

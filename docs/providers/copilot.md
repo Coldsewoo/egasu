@@ -21,8 +21,12 @@ Copilot CLI가 남긴 날짜별 사용 이력은 대시보드 상단 비용·토
 All Usage는 계정 응답에서 값을 받은 지표를 한 목록으로 표시.
 Credits, Extra Usage, Org Credits, Org Spend, Chat, Completions는 기본으로 켜짐.
 지표 표시와 순서는 [Accounts](/docs/accounts.md#계정-상세)의 Copilot 계정 상세에서 조정.
-할당량 미터에는 사용 백분율과 응답에 포함된 경우 다음 재설정까지의 카운트다운 표시.
-개인·조직 크레딧 수에는 한도나 백분율을 임의로 붙이지 않음.
+할당량 미터에는 사용 백분율 표시.
+다음 초기화 시각이 확인되면 남은 시간도 표시.
+Credits·Chat·Completions는 각 지표의 `quota_reset_at`(Unix 초) 우선 적용.
+지표별 시각을 확인할 수 없으면(0 포함) 계정의 `quota_reset_date_utc`, `quota_reset_date`, `limited_user_reset_date` 순서로 확인.
+날짜만 있으면 UTC 자정으로 해석.
+한도 없이 개수로만 표시하는 개인·조직 크레딧에는 백분율과 초기화 시각 미표시.
 요금제 이름(Pro, Business, Free, …)은 대시보드 계정 줄의 배지에 표시.
 응답의 `access_type_sku=free_limited_copilot`은 `Free`로 표시.
 이 값이 없거나 다른 값이면 `copilot_plan` 이름 사용.

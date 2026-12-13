@@ -320,6 +320,11 @@ final class QuotaResetReminders {
             else { continue }
 
             let window = SoftLimitWindow.allCases.first { window in
+                // Cursor 추가 지출 상한은 월간이며, 대체 응답의 주간 구독 주기와 구분.
+                if descriptor.id == "cursor.onDemand" {
+                    guard window == .monthly, let duration else { return false }
+                    return window.matches(periodDurationMs: duration, allowsDSTOffset: true)
+                }
                 guard descriptor.softLimitWindows.isEmpty || descriptor.softLimitWindows.contains(window) else {
                     return false
                 }
