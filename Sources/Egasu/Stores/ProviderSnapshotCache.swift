@@ -112,7 +112,7 @@ struct ProviderSnapshotCache {
         let ttl = ttl ?? RefreshSetting.interval(for: providerID)
         let trusted = allowsPersistedFreshness || writtenThisSession
         let fresh =
-            trusted && age < ttl
+            trusted && age >= 0 && age < ttl
             && !(snapshot.usageRetryAfter != nil && snapshot.quotaObservedAt == nil)
         let reason =
             !trusted
