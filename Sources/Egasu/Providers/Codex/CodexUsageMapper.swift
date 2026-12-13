@@ -62,6 +62,7 @@ enum CodexUsageMapper {
     static func mapUsageResponse(
         _ response: HTTPResponse,
         resetCredits: HTTPResponse? = nil,
+        resetCreditsObservedAt: Date? = nil,
         now: Date = Date()
     ) throws -> CodexMappedUsage {
         try ProviderAuthRetry.requireSuccess(
@@ -95,7 +96,12 @@ enum CodexUsageMapper {
         if let line = individualCreditLimit(body, now: now) { lines.append(line) }
 
         // On-demand reset credit은 Credits 앞에 표시 — count는 raw 전달(menu-bar tile과 동일 숫자), 각 credit의 expiry는 `expiriesAt`로 hover tooltip에 노출.
-        if let resets = readResetCredits(body: body, resetCredits: resetCredits, now: now) {
+        if let resets = readResetCredits(
+            body: body,
+            resetCredits: resetCredits,
+            resetCreditsObservedAt: resetCreditsObservedAt,
+            now: now
+        ) {
             lines.append(
                 .values(
                     label: "Rate Limit Resets",
@@ -364,30 +370,20 @@ enum CodexUsageMapper {
         ]
     }
 
-    /// On-demand reset credit — floored available count + still-available credit들의 expiry (soonest-first, hover tooltip용).
-    /// per-credit expiry를 유일하게 제공하는 전용 `/rate-limit-reset-credits` payload 우선, 없으면 usage body의 count-only object로 fallback. 비numeric count는 row 전체 skip.
+    /// 수량과 만료 목록은 같은 응답을 받은 시각 기준으로 대조.
     static func readResetCredits(
         body: [String: Any],
         resetCredits: HTTPResponse?,
+        resetCreditsObservedAt: Date? = nil,
         now: Date = Date()
     ) -> (count: Int, expiries: [Date])? {
-        guard let source = resetCreditsSource(body: body, resetCredits: resetCredits),
+        let dedicated = resetCredits.flatMap(resetCreditsPayload)
+        guard let source = dedicated ?? (body["rate_limit_reset_credits"] as? [String: Any]),
             let count = resetCreditCount(in: source)
         else { return nil }
-        let credits = availableResetCredits(in: source, at: now)
+        let observedAt = dedicated == nil ? now : (resetCreditsObservedAt ?? now)
+        let credits = availableResetCredits(in: source, at: observedAt)
         return (count, credits?.compactMap(\.expiry).sorted() ?? [])
-    }
-
-    /// 초기화권 개수·만료 출처 — 전용 응답이 정상이며 개수가 비음수 정수 범위이면 우선, 아니면 사용량 본문.
-    /// JSON null은 NSNull이므로 값 존재 여부만으로 전용 응답의 유효성을 판단하지 않음.
-    private static func resetCreditsSource(
-        body: [String: Any],
-        resetCredits: HTTPResponse?
-    ) -> [String: Any]? {
-        if let resetCredits, let dedicated = resetCreditsPayload(resetCredits) {
-            return dedicated
-        }
-        return body["rate_limit_reset_credits"] as? [String: Any]
     }
 
     static func resetCreditsPayload(_ response: HTTPResponse) -> [String: Any]? {
