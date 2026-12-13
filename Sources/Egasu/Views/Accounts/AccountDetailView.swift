@@ -3,7 +3,6 @@ import SwiftUI
 /// 계정 상세 — 계정별 지표·공통 지표 설정과 계정 관리 블록.
 struct AccountDetailView: View {
     @Environment(AppContainer.self) private var container
-    @Environment(LayoutStore.self) private var layout
     @Environment(WidgetDataStore.self) private var dataStore
     @Environment(PopoverState.self) private var popover
     let accountID: String
@@ -13,38 +12,32 @@ struct AccountDetailView: View {
 
     var body: some View {
         if let provider = container.accountManagementProvider(id: accountID) {
-            VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
-                if let problemMessage {
-                    ProblemCard(message: problemMessage)
-                } else if dataStore.localSnapshots[accountID]?.credentialExpiry != nil {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        if let notice = container.tokenExpiryNotice(for: accountID, now: max(.now, context.date)) {
-                            ProblemCard(message: notice.message, isUpcoming: true)
-                        }
-                    }
-                }
-                AccountMetricSettingsCard(
-                    title: L10n.accounts("Account Settings"),
-                    metrics: layout.accountSettingsMetrics(for: accountID),
-                    reorderSpaceName: reorderSpaceName,
-                    reorderLift: $reorderLift,
-                    rowFrames: rowFrames
-                )
-                AccountMetricSettingsCard(
-                    title: L10n.accounts("Shared Settings"),
-                    metrics: layout.sharedSettingsMetrics(for: accountID),
-                    reorderSpaceName: reorderSpaceName,
-                    reorderLift: $reorderLift,
-                    rowFrames: rowFrames
-                )
+            let settings = AccountMetricSettings(
+                accountID: accountID,
+                reorderSpaceName: reorderSpaceName,
+                reorderLift: $reorderLift,
+                rowFrames: rowFrames
+            )
+            VStack(alignment: .leading, spacing: 0) {
                 if let profile = registeredProfile {
-                    RegisteredAccountRows(profile: profile, onRemoved: backToList)
-                } else {
-                    ProviderAccountRows(
-                        provider: provider,
-                        keyProvider: container.apiKeyProviders.first { $0.provider.id == accountID },
+                    RegisteredAccountRows(
+                        profile: profile,
+                        problem: problemMessage,
+                        settings: settings,
                         onRemoved: backToList
                     )
+                    .id(profile.id)
+                } else {
+                    AccountDetailHeader(accountID: accountID, problem: problemMessage)
+                    VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
+                        settings
+                        ProviderAccountRows(
+                            provider: provider,
+                            keyProvider: container.apiKeyProviders.first { $0.provider.id == accountID },
+                            onRemoved: backToList
+                        )
+                        .id(accountID)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,6 +60,31 @@ struct AccountDetailView: View {
 
     private func backToList() {
         popover.accountDetailID = nil
+    }
+}
+
+struct AccountMetricSettings: View {
+    @Environment(LayoutStore.self) private var layout
+    let accountID: String
+    let reorderSpaceName: String
+    @Binding var reorderLift: ReorderLift?
+    let rowFrames: [String: CGRect]
+
+    var body: some View {
+        AccountMetricSettingsCard(
+            title: L10n.accounts("Account Settings"),
+            metrics: layout.accountSettingsMetrics(for: accountID),
+            reorderSpaceName: reorderSpaceName,
+            reorderLift: $reorderLift,
+            rowFrames: rowFrames
+        )
+        AccountMetricSettingsCard(
+            title: L10n.accounts("Shared Settings"),
+            metrics: layout.sharedSettingsMetrics(for: accountID),
+            reorderSpaceName: reorderSpaceName,
+            reorderLift: $reorderLift,
+            rowFrames: rowFrames
+        )
     }
 }
 
@@ -227,22 +245,65 @@ struct AccountMetricRow<Grip: View>: View {
     }
 }
 
+struct AccountDetailHeader: View {
+    @Environment(AppContainer.self) private var container
+    @Environment(WidgetDataStore.self) private var dataStore
+    let accountID: String
+    let problem: String?
+    var recovery: AccountRowButton?
+    var keychainAccessFailed = false
+
+    var body: some View {
+        if let problem {
+            let offer = Self.offersRecovery(
+                problem: problem,
+                status: dataStore.accountStatus(for: accountID, localState: nil),
+                needsKeychainApproval: dataStore.needsKeychainApproval(accountID),
+                keychainAccessFailed: keychainAccessFailed
+            )
+            ProblemCard(message: problem, recovery: offer ? recovery : nil)
+                .padding(.bottom, PanelMetrics.sectionSpacing)
+        } else if dataStore.localSnapshots[accountID]?.credentialExpiry != nil {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                if let notice = container.tokenExpiryNotice(for: accountID, now: max(.now, context.date)) {
+                    ProblemCard(message: notice.message, isUpcoming: true, recovery: recovery)
+                        .padding(.bottom, PanelMetrics.sectionSpacing)
+                }
+            }
+        }
+    }
+
+    static func offersRecovery(
+        problem: String,
+        status: AccountStatus,
+        needsKeychainApproval: Bool,
+        keychainAccessFailed: Bool
+    ) -> Bool {
+        (!status.canSwitch && status.message == problem) || (needsKeychainApproval && keychainAccessFailed)
+    }
+}
+
 /// 계정에 손볼 일이 있을 때 맨 위 카드.
 struct ProblemCard: View {
     let message: String
     var isUpcoming = false
+    var recovery: AccountRowButton?
 
     var body: some View {
-        Label {
-            Text(message)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: isUpcoming ? "clock" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isUpcoming ? Theme.iconGray : Theme.notice)
+        VStack(alignment: .leading, spacing: 0) {
+            Label {
+                Text(message)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: isUpcoming ? "clock" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(isUpcoming ? Theme.iconGray : Theme.notice)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding([.top, .horizontal], 12)
+            if let recovery { recovery.padding(.leading, 24) }
         }
         .font(.system(size: 13))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(.bottom, recovery == nil ? 12 : 0)
         .cardSurface()
     }
 }
@@ -259,56 +320,50 @@ struct ProviderAccountRows: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(spacing: 0) {
-                if let keyProvider {
-                    APIKeyRows(provider: keyProvider)
-                }
-                Button(role: .destructive) {
-                    isConfirming = true
-                } label: {
-                    Text(L10n.accounts("Remove Account…"))
-                        .foregroundStyle(Color(nsColor: .systemRed))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accountActionRowPadding()
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .confirmationDialog(
-                    L10n.accounts("Remove %@?", container.displayName(for: provider)),
-                    isPresented: $isConfirming,
-                    titleVisibility: .visible
-                ) {
-                    Button(L10n.accounts("Remove Account"), role: .destructive, action: remove)
-                    Button(L10n.accounts("Cancel"), role: .cancel) {}
-                } message: {
-                    if keyProvider is OpenAICostsProvider {
-                        Text(L10n.accounts("egasu removes the Admin API key from Keychain and stops tracking costs."))
-                    } else if keyProvider == nil {
-                        Text(
-                            L10n.accounts(
-                                "egasu stops tracking this account. Your %@ sign-in stays as it is.",
-                                provider.displayName
-                            )
+        VStack(spacing: 0) {
+            if let keyProvider {
+                APIKeyRows(provider: keyProvider)
+            }
+            Button(role: .destructive) {
+                isConfirming = true
+            } label: {
+                Text(L10n.accounts("Remove Account…"))
+                    .foregroundStyle(Color(nsColor: .systemRed))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accountActionRowPadding()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .confirmationDialog(
+                L10n.accounts("Remove %@?", container.displayName(for: provider)),
+                isPresented: $isConfirming,
+                titleVisibility: .visible
+            ) {
+                Button(L10n.accounts("Remove Account"), role: .destructive, action: remove)
+                Button(L10n.accounts("Cancel"), role: .cancel) {}
+            } message: {
+                if keyProvider is OpenAICostsProvider {
+                    Text(L10n.accounts("egasu removes the Admin API key from Keychain and stops tracking costs."))
+                } else if keyProvider == nil {
+                    Text(
+                        L10n.accounts(
+                            "egasu stops tracking this account. Your %@ sign-in stays as it is.",
+                            provider.displayName
                         )
-                    } else {
-                        Text(
-                            L10n.accounts(
-                                "egasu removes API keys from local configuration files and stops tracking this account. Environment keys remain available when you add the account again."
-                            )
+                    )
+                } else {
+                    Text(
+                        L10n.accounts(
+                            "egasu removes API keys from local configuration files and stops tracking this account. Environment keys remain available when you add the account again."
                         )
-                    }
+                    )
                 }
             }
-            .cardSurface()
-            if let error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(Theme.notice)
-                    .padding(.horizontal, 12)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let error, error != container.dataStore.headerNotice(for: provider.id) {
+                AccountStatusRow(status: nil, detail: .removal(error))
             }
         }
+        .cardSurface()
     }
 
     private func remove() {

@@ -4,6 +4,8 @@ import SwiftUI
 /// 상태 배지는 로컬 인증 준비 상태와 실제 조회 결과를 합침. 전환은 공유 홈 하나를 유지한 채 인증만 교체.
 struct RegisteredAccountRows: View {
     let profile: AccountProfile
+    let problem: String?
+    let settings: AccountMetricSettings
     let onRemoved: () -> Void
 
     @Environment(AppContainer.self) private var container
@@ -15,7 +17,8 @@ struct RegisteredAccountRows: View {
     @State private var hasPendingSwitch = false
     @State private var pendingSelection: AccountProfile?
     @State private var recoverySelection: AccountProfile?
-    @State private var actionError: String?
+    @State private var actionError: AccountStatusDetail?
+    @State private var switchRecoveryError: String?
     @State private var isConfirmingRemoval = false
 
     private var store: AccountProfilesStore { container.accountProfiles }
@@ -35,75 +38,14 @@ struct RegisteredAccountRows: View {
     }
 
     var body: some View {
-        let status = container.accountStatus(for: profile, localState: signInState)
-        VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
-            if hasPendingSwitch {
-                rowButton(L10n.accounts("Use %@: %@", familyTitle, profile.label)) { recoverySelection = profile }
-                    .disabled(isBusy)
-                    .cardSurface()
-                    // 확인창은 뷰마다 하나 — 복구 전환은 이 행에 붙임.
-                    .accountSwitchConfirmation(
-                        selection: $recoverySelection,
-                        onError: { actionError = $0?.text(concealsAccountNames: false).message },
-                        allowsRecoveryRetry: true
-                    )
-            }
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(L10n.accounts("Status"))
-                    Spacer(minLength: 8)
-                    AccountStatusBadge(state: status)
-                }
-                .accountActionRowPadding()
-                HStack(spacing: 8) {
-                    Text(L10n.accounts("Use This Account"))
-                    Spacer(minLength: 8)
-                    Toggle(L10n.accounts("Use This Account"), isOn: selectionBinding)
-                        .labelsHidden()
-                        .settingsSwitchStyle()
-                        .disabled(
-                            Self.blocksSelection(
-                                status: status,
-                                isBusy: isBusy,
-                                hasUnreadableRegistry: store.hasUnreadableRegistry
-                            )
-                        )
-                }
-                .accountActionRowPadding()
-                if Self.offersKeychainApproval(signInState) {
-                    rowButton(L10n.accounts("Allow Keychain Access…"), action: requestKeychainAccess)
-                        .disabled(isBusy)
-                } else {
-                    rowButton(L10n.accounts(isSigningIn ? "Signing In…" : "Sign In Again…"), action: signInAgain)
-                        .disabled(isBusy)
-                }
-                rowButton(L10n.accounts("Remove Account…"), role: .destructive) { isConfirmingRemoval = true }
-                    .disabled(isBusy)
-                    .alert(L10n.accounts("Remove %@?", profile.label), isPresented: $isConfirmingRemoval) {
-                        Button(L10n.accounts("Remove Account"), role: .destructive, action: removeAccount)
-                            .disabled(isBusy)
-                        Button(L10n.accounts("Cancel"), role: .cancel) {}
-                    } message: {
-                        Text(
-                            L10n.accounts(
-                                "egasu deletes its saved Keychain authentication and sign-in workspace for this account. Your Claude and Codex settings, sessions, and the current terminal login stay in place."
-                            )
-                        )
-                    }
-            }
-            .cardSurface()
-            .accountSwitchConfirmation(
-                selection: $pendingSelection,
-                onError: { actionError = $0?.text(concealsAccountNames: false).message },
-                localStates: localStates
+        VStack(alignment: .leading, spacing: 0) {
+            AccountDetailHeader(
+                accountID: settings.accountID,
+                problem: problem,
+                recovery: recoveryButton,
+                keychainAccessFailed: Self.offersKeychainApproval(signInState)
             )
-            if let message = actionError ?? status.message {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.notice)
-                    .padding(.horizontal, 12)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            accountSettings
         }
         .task(id: probeRequest) { await refreshSignInState(probeRequest) }
         .task { refreshSwitchRecovery() }
@@ -124,6 +66,78 @@ struct RegisteredAccountRows: View {
         .onDisappear { signInTask?.cancel() }
     }
 
+    private var accountSettings: some View {
+        let status = container.accountStatus(for: profile, localState: signInState)
+        let detail = AccountStatusDetail.make(
+            header: problem,
+            status: status,
+            localState: signInState,
+            actionError: actionError,
+            switchRecoveryError: switchRecoveryError
+        )
+        return VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
+            settings
+            if hasPendingSwitch {
+                rowButton(L10n.accounts("Use %@: %@", familyTitle, profile.label)) { recoverySelection = profile }
+                    .cardSurface()
+                    // 확인창은 뷰마다 하나 — 복구 전환은 이 행에 붙임.
+                    .accountSwitchConfirmation(
+                        selection: $recoverySelection,
+                        onError: showSwitchError,
+                        allowsRecoveryRetry: true
+                    )
+            }
+            VStack(spacing: 0) {
+                AccountStatusRow(status: status, detail: detail)
+                HStack(spacing: 8) {
+                    Text(L10n.accounts("Use This Account"))
+                    Spacer(minLength: 8)
+                    Toggle(L10n.accounts("Use This Account"), isOn: selectionBinding)
+                        .labelsHidden()
+                        .settingsSwitchStyle()
+                        .disabled(
+                            Self.blocksSelection(
+                                status: status,
+                                isBusy: isBusy,
+                                hasUnreadableRegistry: store.hasUnreadableRegistry
+                            )
+                        )
+                }
+                .accountActionRowPadding()
+                recoveryButton
+                rowButton(L10n.accounts("Remove Account…"), role: .destructive) { isConfirmingRemoval = true }
+                    .alert(L10n.accounts("Remove %@?", profile.label), isPresented: $isConfirmingRemoval) {
+                        Button(L10n.accounts("Remove Account"), role: .destructive, action: removeAccount)
+                            .disabled(isBusy)
+                        Button(L10n.accounts("Cancel"), role: .cancel) {}
+                    } message: {
+                        Text(
+                            L10n.accounts(
+                                "egasu deletes its saved Keychain authentication and sign-in workspace for this account. Your Claude and Codex settings, sessions, and the current terminal login stay in place."
+                            )
+                        )
+                    }
+            }
+            .cardSurface()
+            .accountSwitchConfirmation(
+                selection: $pendingSelection,
+                onError: showSwitchError,
+                localStates: localStates
+            )
+        }
+    }
+
+    private var recoveryButton: AccountRowButton {
+        if Self.offersKeychainApproval(signInState) {
+            return rowButton(L10n.accounts("Allow Keychain Access…"), action: requestKeychainAccess)
+        }
+        return rowButton(L10n.accounts(isSigningIn ? "Signing In…" : "Sign In Again…"), action: signInAgain)
+    }
+
+    private func showSwitchError(_ alert: AccountActionAlert?) {
+        actionError = alert.map { .switching($0.text(concealsAccountNames: false).message) }
+    }
+
     private var localStates: [String: AccountSignInProbe.State] {
         signInState.map { [profile.id: $0] } ?? [:]
     }
@@ -137,17 +151,8 @@ struct RegisteredAccountRows: View {
         )
     }
 
-    private func rowButton(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
-        Button(role: role, action: action) {
-            Text(title)
-                .foregroundStyle(
-                    role == .destructive ? AnyShapeStyle(Color(nsColor: .systemRed)) : AnyShapeStyle(.tint)
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accountActionRowPadding()
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private func rowButton(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> AccountRowButton {
+        AccountRowButton(title: title, role: role, isBusy: isBusy, action: action)
     }
 
     /// 스위치는 단일 선택으로 동작 — 켜면 전환 확인, 선택된 계정 끄기는 무시하여 선택 계정 유지.
@@ -199,9 +204,10 @@ struct RegisteredAccountRows: View {
     private func refreshSwitchRecovery() {
         do {
             hasPendingSwitch = try AccountSelectionSwitcher().hasPendingSwitch(for: profile, in: store)
+            switchRecoveryError = nil
         } catch {
             AppDiagnostics.failure(.accountSwitch, error: error, providerID: profile.family)
-            actionError = UserFacingErrors.message(error)
+            switchRecoveryError = UserFacingErrors.message(error)
         }
     }
 
@@ -209,7 +215,7 @@ struct RegisteredAccountRows: View {
         guard !isBusy else { return }
         actionError = nil
         signInTask = container.startReSignIn(for: profile) { issues in
-            actionError = issues.map { $0.message() }.joined(separator: "\n").nilIfEmpty
+            actionError = .signIn(issues)
             probeRefreshID &+= 1
             refreshSwitchRecovery()
         }
@@ -247,7 +253,7 @@ struct RegisteredAccountRows: View {
             isSelected: isSelected,
             familyCount: store.profiles(family: profile.family).count
         ) {
-            actionError = UserFacingErrors.message(AccountProfileError.removeSelectedProfile)
+            actionError = .removal(UserFacingErrors.message(AccountProfileError.removeSelectedProfile))
             return
         }
         do {
@@ -255,10 +261,31 @@ struct RegisteredAccountRows: View {
             AppDiagnostics.record(.accountRemove, result: .success, providerID: profile.family)
         } catch {
             AppDiagnostics.failure(.accountRemove, error: error, providerID: profile.family)
-            actionError = UserFacingErrors.message(error)
+            actionError = .removal(UserFacingErrors.message(error))
             return
         }
         container.refreshAccountCatalog()
         onRemoved()
+    }
+}
+
+struct AccountRowButton: View {
+    let title: String
+    let role: ButtonRole?
+    let isBusy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: role, action: action) {
+            Text(title)
+                .foregroundStyle(
+                    role == .destructive ? AnyShapeStyle(Color(nsColor: .systemRed)) : AnyShapeStyle(.tint)
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accountActionRowPadding()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
     }
 }

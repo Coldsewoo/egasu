@@ -62,6 +62,13 @@
 "Rename %@" = "%@ 이름 변경";
 "Shared Settings" = "공통 설정";
 "Status" = "상태";
+"Sign-In Failed" = "재로그인 실패";
+"Cleanup Failed" = "임시 폴더 정리 실패";
+"Switch Failed" = "계정 전환 실패";
+"Removal Failed" = "계정 삭제 실패";
+"Keychain Access Failed" = "키체인 접근 실패";
+"Expanded" = "펼쳐짐";
+"Collapsed" = "접힘";
 "The sign-in email is unavailable. Enter an account name." = "로그인 이메일을 확인할 수 없습니다. 계정 이름을 입력해 주세요.";
 "Try Again" = "다시 시도";
 "Turn On" = "켜기";

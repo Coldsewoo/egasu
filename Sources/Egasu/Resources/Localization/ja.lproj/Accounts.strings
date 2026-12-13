@@ -62,6 +62,13 @@
 "Rename %@" = "%@の名前を変更";
 "Shared Settings" = "共通設定";
 "Status" = "状態";
+"Sign-In Failed" = "再ログイン失敗";
+"Cleanup Failed" = "一時フォルダの削除失敗";
+"Switch Failed" = "アカウント切り替え失敗";
+"Removal Failed" = "アカウント削除失敗";
+"Keychain Access Failed" = "キーチェーンへのアクセス失敗";
+"Expanded" = "展開中";
+"Collapsed" = "折りたたみ中";
 "The sign-in email is unavailable. Enter an account name." = "ログイン用のメールアドレスを確認できません。アカウント名を入力してください。";
 "Try Again" = "再試行";
 "Turn On" = "オンにする";
