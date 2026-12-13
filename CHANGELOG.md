@@ -2,6 +2,28 @@
 
 This changelog starts with v0.8.0, the first release of this fork.
 
+## v1.1.3
+
+### New Features
+
+- OpenRouter 키 한도에 다음 초기화 시각 표시.
+  키 자체의 초기화 시각이 없으면 일간·주간·월간 주기를 기준으로 계산.
+  잔액 조회만 인증 오류로 실패한 경우에도 확인된 사용액 유지.
+  [#357](https://github.com/kimchanhyung98/egasu/pull/357) by @kimchanhyung98
+
+### Bug Fixes
+
+- Copilot의 크레딧·채팅·코드 완성 한도에 각 지표의 초기화 시각을 우선 적용.
+  Cursor 추가 사용량은 상한과 월간 주기를 확인한 경우에만 초기화 알림 예약.
+  [#357](https://github.com/kimchanhyung98/egasu/pull/357) by @kimchanhyung98
+- 구독 타이머의 메시지 전송 상한에 도달한 계정은 앱을 다시 열어도 경고 표시.
+  Claude에서 미래 초기화 시각을 확인하면 최근 5시간의 전송 기록은 유지하고 경고 해제.
+  [#358](https://github.com/kimchanhyung98/egasu/pull/358) by @kimchanhyung98
+
+### Changelog
+
+**Full Changelog**: [v1.1.2...v1.1.3](https://github.com/kimchanhyung98/egasu/compare/28f2760094946b0ce71103cdc62844df0868c67c...73fa8c5ce20413ea244a02cdbd540cad6ab5fc20)
+
 ## v1.1.2
 
 ### New Features
