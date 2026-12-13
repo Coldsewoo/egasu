@@ -305,7 +305,7 @@ Reset Watch의 부제목은 예측·예정 구분이며 계정명은 표시하�
 | [Codex](/docs/providers/codex.md) | 기본·Spark의 5시간·주간·월간, Business 개인 크레딧 한도 | 주간·월간 | 지원 | 지원 |
 | [Cursor](/docs/providers/cursor.md) | 구독·요청 한도, 월간 추가 지출 | 주간·월간 | — | — |
 | [Antigravity](/docs/providers/antigravity.md) | 모델 풀별 5시간·주간 | — | 지원 | 지원 |
-| [Copilot](/docs/providers/copilot.md) | 계정에서 제공하는 월간 초기화 시각 | — | — | — |
+| [Copilot](/docs/providers/copilot.md) | 월간 할당량별 시각 | — | — | — |
 | [DeepSeek](/docs/providers/deepseek.md) | 잔액만 조회 | — | — | — |
 | [Devin](/docs/providers/devin.md) | 일간·주간 | — | — | — |
 | [Grok](/docs/providers/grok.md) | 현재 주간 또는 월간 결제 기간 | — | — | — |
@@ -313,7 +313,7 @@ Reset Watch의 부제목은 예측·예정 구분이며 계정명은 표시하�
 | [Kiro](/docs/providers/kiro.md) | 월간 크레딧 | — | — | — |
 | [OpenAI API](/docs/providers/openai-api.md) | 비용만 조회 | — | — | — |
 | [OpenCode](/docs/providers/opencode.md) | Go의 세션·주간·월간 | — | — | — |
-| [OpenRouter](/docs/providers/openrouter.md) | 기간별 지출·키 한도만 조회 | — | — | — |
+| [OpenRouter](/docs/providers/openrouter.md) | 키별 일간·주간·월간 상한 | — | — | — |
 | [QwenCloud](/docs/providers/qwencloud.md) | 개인 플랜의 주간 또는 월간 크레딧 | — | — | — |
 | [Z.ai](/docs/providers/zai.md) | 5시간·주간·월간, 웹 검색 | — | — | — |
 

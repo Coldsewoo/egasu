@@ -51,7 +51,7 @@ Spotlight에서도 `egasu`, `openusage`, `usage`로 검색해 앱 실행 가능.
   사용이 확인되면 카드 수량을 갱신하고, 로그인 변경이 확인되면 이전 목록을 숨김.
   사용 요청의 응답이 유실되면 같은 앱 실행 중에는 원래 출처와 요청 ID로만 재시도.
   앱·`agy`·Cloud Code 사이에서 조회 경로가 바뀌면 같은 초기화권의 재시도 중단.
-- **[Copilot](/docs/providers/copilot.md)** — AI 크레딧, 추가 사용량, 조직 사용량·청구액, 채팅·코드 완성 할당량.
+- **[Copilot](/docs/providers/copilot.md)** — AI 크레딧, 추가 사용량, 조직 사용량·청구액, 채팅·코드 완성 할당량과 지표별 초기화 시각.
 - **[DeepSeek](/docs/providers/deepseek.md)** — API 계정의 통화별 잔액(원래 소수 자릿수 유지), 충전액·지급액과 API 사용 가능 여부.
 - **[Devin](/docs/providers/devin.md)** — 일간·주간 할당량, 추가 사용 잔액.
 - **[Grok](/docs/providers/grok.md)** — 결제 기간별 주간·월간 공유 한도, 종량제 지출 상한, 로컬 기록의 일별 지출·토큰.
@@ -67,7 +67,8 @@ Spotlight에서도 `egasu`, `openusage`, `usage`로 검색해 앱 실행 가능.
   전체 프로젝트 ID는 계정 상세의 **Edit Billing Connection… → Project IDs**에서 확인·편집.
 - **[OpenCode](/docs/providers/opencode.md)** — Go 서버의 세션·주간·월간 사용률, Console과 Go의 로컬 지출·토큰.
   과거 Zen 기록도 Console 집계에 포함.
-- **[OpenRouter](/docs/providers/openrouter.md)** — 크레딧 잔액과 일간·주간·월간 지출.
+- **[OpenRouter](/docs/providers/openrouter.md)** — 크레딧 잔액, 일간·주간·월간 지출, 키 한도와 초기화 시각.
+  일반 키로 사용액 조회에 성공하고 잔액 조회만 실패하면 403은 잔액 생략, 401은 경고 표시.
 - **[QwenCloud](/docs/providers/qwencloud.md)** — Keychain 또는 암호화 파일로 로그인한 개인 Token Plan의 주간·월간 크레딧 사용률과 초기화 시각.
   정상 앱 종료는 조회 중인 CLI의 정리가 끝날 때까지 대기.
 - **[Z.ai](/docs/providers/zai.md)** — GLM Coding Plan의 세션·주간·월간 할당량과 웹 검색 한도.
