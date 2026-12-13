@@ -17,18 +17,66 @@ final class OpenRouterKeyLimitMapperTests: XCTestCase {
         }
     }
 
-    func testResetPolicyAndBYOKDoNotChangeRemainingBasedCalculation() {
-        for reset in ["daily", "weekly", "monthly", "never"] {
+    func testResetPolicyAndBYOKDoNotChangeRemainingBasedCalculation() throws {
+        let now = try XCTUnwrap(EgasuISO8601.date(from: "2024-02-26T00:00:00Z"))
+        let periods: [(String, String?, Int?)] = [
+            ("daily", "2024-02-27T00:00:00Z", MetricPeriod.dayMs),
+            ("weekly", "2024-03-04T00:00:00Z", MetricPeriod.weekMs),
+            ("monthly", "2024-03-01T00:00:00Z", 29 * MetricPeriod.dayMs),
+            ("never", nil, nil),
+        ]
+        for (reset, end, duration) in periods {
             for includesBYOK in [true, false] {
-                let mapped = OpenRouterUsageMapper.keyMetrics(from: [
-                    "limit": "5", "limit_remaining": "3", "limit_reset": reset,
-                    "include_byok_in_limit": includesBYOK, "usage": 99,
-                    "usage_daily": 0.5, "usage_weekly": 2, "usage_monthly": 8, "byok_usage": 50,
-                ])
-                XCTAssertEqual(mapped.lines.last, .progress(label: "Key Limit", used: 2, limit: 5, format: .dollars))
+                let mapped = OpenRouterUsageMapper.keyMetrics(
+                    from: [
+                        "limit": "5", "limit_remaining": "3", "limit_reset": reset,
+                        "include_byok_in_limit": includesBYOK, "usage": 99,
+                        "usage_daily": 0.5, "usage_weekly": 2, "usage_monthly": 8, "byok_usage": 50,
+                    ],
+                    now: now
+                )
+                XCTAssertEqual(
+                    mapped.lines.last,
+                    .progress(
+                        label: "Key Limit",
+                        used: 2,
+                        limit: 5,
+                        format: .dollars,
+                        resetsAt: end.flatMap(EgasuISO8601.date(from:)),
+                        periodDurationMs: duration
+                    )
+                )
                 XCTAssertEqual(mapped.lines.map(\.label), ["Today", "This Week", "This Month", "Key Limit"])
                 XCTAssertFalse(mapped.hasInvalidKeyLimit)
             }
+        }
+    }
+
+    func testOnlyKeyLimitBudgetCanProvideResetDate() throws {
+        let now = try XCTUnwrap(EgasuISO8601.date(from: "2026-11-20T01:00:00Z"))
+        let key = ["scope": "key_limit", "resets_at": "2026-11-23T00:00:00.000Z"]
+        let guardrail = ["scope": "api_key", "resets_at": "2026-11-21T00:00:00Z", "reset_interval": "daily"]
+        let member = ["scope": "member", "resets_at": "2026-12-01T00:00:00Z", "reset_interval": "monthly"]
+        let expected = try XCTUnwrap(EgasuISO8601.date(from: "2026-11-23T00:00:00Z"))
+        let scenarios: [([String: Any], Date?)] = [
+            (["budgets": [guardrail, key], "effective_budget": member], expected),
+            (["effective_budget": key], expected),
+            (["limit_reset": "daily", "effective_budget": key], expected),
+            (["budgets": [guardrail], "effective_budget": member], nil),
+            (["limit_reset": NSNull(), "budgets": [key]], nil),
+            (["effective_budget": ["scope": "key_limit", "resets_at": "invalid"]], nil),
+            (["effective_budget": ["scope": "key_limit", "resets_at": "2026-11-20T01:00:00Z"]], nil),
+        ]
+        for (metadata, reset) in scenarios {
+            var data = metadata
+            data["limit"] = 5
+            data["limit_remaining"] = 3
+            let mapped = OpenRouterUsageMapper.keyMetrics(from: data, now: now)
+            XCTAssertEqual(
+                mapped.lines,
+                [.progress(label: "Key Limit", used: 2, limit: 5, format: .dollars, resetsAt: reset)]
+            )
+            XCTAssertFalse(mapped.hasInvalidKeyLimit)
         }
     }
 
@@ -65,6 +113,53 @@ final class OpenRouterKeyLimitMapperTests: XCTestCase {
 
 @MainActor
 final class OpenRouterKeyLimitProviderTests: XCTestCase {
+    func testKeyBudgetIntervalUsesRefreshTimeAndExportsUTCWindowOnlyForKeyLimit() async throws {
+        let now = try XCTUnwrap(EgasuISO8601.date(from: "2026-11-22T23:59:59Z"))
+        let http = FakeHTTPClient(
+            response: response(
+                """
+                {"total_credits":100,"total_usage":40,"limit":5,"limit_remaining":3,
+                 "budgets":[{"scope":"key_limit","reset_interval":"weekly"}]}
+                """
+            )
+        )
+        let provider = makeProvider(http: http, now: { now })
+        let snapshot = await provider.refresh()
+        let exported = try resources(snapshot, provider: provider)
+        let key = try XCTUnwrap(exported["keyLimit"] as? [String: Any])
+        XCTAssertEqual(key["resetsAt"] as? String, "2026-11-23T00:00:00.000Z")
+        XCTAssertEqual(key["windowSeconds"] as? Double, 604_800)
+        let credits = try XCTUnwrap(exported["credits"] as? [String: Any])
+        XCTAssertNil(credits["resetsAt"])
+        XCTAssertNil(credits["windowSeconds"])
+    }
+
+    func testKeyLimitUsesResponseTimeWhenRefreshCrossesUTCBoundaries() async throws {
+        let started = try XCTUnwrap(EgasuISO8601.date(from: "2026-05-31T23:59:59Z"))
+        let received = try XCTUnwrap(EgasuISO8601.date(from: "2026-06-01T00:00:00Z"))
+        let periods = [
+            ("daily", "2026-06-02T00:00:00.000Z"),
+            ("weekly", "2026-06-08T00:00:00.000Z"),
+            ("monthly", "2026-07-01T00:00:00.000Z"),
+        ]
+        for (period, expected) in periods {
+            let http = RoutingHTTPClient { request in
+                if request.url.absoluteString == OpenRouterUsageClient.creditsURL {
+                    return response(#"{"total_credits":100,"total_usage":40}"#)
+                }
+                return response(#"{"limit":5,"limit_remaining":3,"limit_reset":"\#(period)"}"#)
+            }
+            let provider = makeProvider(http: http) {
+                http.requests.last?.url.absoluteString == OpenRouterUsageClient.keyURL ? received : started
+            }
+            let snapshot = await provider.refresh()
+            XCTAssertEqual(snapshot.refreshedAt, started)
+            let exported = try resources(snapshot, provider: provider)
+            let key = try XCTUnwrap(exported["keyLimit"] as? [String: Any])
+            XCTAssertEqual(key["resetsAt"] as? String, expected, period)
+        }
+    }
+
     func testPartialRefreshReplacesStaleLimitRecoversAndReportsOneOutcomePerRefresh() async throws {
         let suite = "OpenRouterKeyLimitTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -159,13 +254,17 @@ final class OpenRouterKeyLimitProviderTests: XCTestCase {
         XCTAssertNil(snapshot.authenticationIssue)
     }
 
-    private func makeProvider(http: any HTTPClient) -> OpenRouterProvider {
+    private func makeProvider(
+        http: any HTTPClient,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) -> OpenRouterProvider {
         OpenRouterProvider(
             authStore: OpenRouterAuthStore(
                 files: FakeFiles(),
                 environment: FakeEnvironment(["OPENROUTER_API_KEY": "fixture"])
             ),
-            usageClient: OpenRouterUsageClient(http: http)
+            usageClient: OpenRouterUsageClient(http: http),
+            now: now
         )
     }
 

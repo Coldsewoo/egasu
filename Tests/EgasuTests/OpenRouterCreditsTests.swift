@@ -47,6 +47,7 @@ final class OpenRouterCreditsProviderTests: XCTestCase {
 
     func testFailedCreditsKeepValidKeyUsageAndWarn() async {
         let responses = [
+            HTTPResponse(statusCode: 401, headers: [:], body: Data()),
             HTTPResponse(statusCode: 503, headers: [:], body: Data()),
             creditsResponse(#"{"total_usage":40}"#),
             creditsResponse(#"{"total_credits":null,"total_usage":40}"#),

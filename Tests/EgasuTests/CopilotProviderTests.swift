@@ -151,6 +151,40 @@ final class CopilotUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Credits")?.periodDurationMs, CopilotUsageMapper.periodMs)
     }
 
+    func testEachQuotaUsesItsOwnUnixResetBeforeTheAccountUTCReset() throws {
+        let body: [String: Any] = [
+            "quota_reset_date_utc": "2033-06-01T05:30:00.000Z",
+            "quota_reset_date": "2033-06-01",
+            "quota_snapshots": [
+                "premium_interactions": ["percent_remaining": 80, "quota_reset_at": 2_000_000_000],
+                "chat": ["percent_remaining": 50, "quota_reset_at": 2_001_000_000],
+                "completions": ["percent_remaining": 90, "quota_reset_at": 0],
+            ],
+        ]
+
+        let mapped = try CopilotUsageMapper.map(ok(body))
+
+        XCTAssertEqual(progress(mapped.lines, "Credits")?.resetsAt, Date(timeIntervalSince1970: 2_000_000_000))
+        XCTAssertEqual(progress(mapped.lines, "Chat")?.resetsAt, Date(timeIntervalSince1970: 2_001_000_000))
+        let accountReset = try XCTUnwrap(EgasuISO8601.date(from: "2033-06-01T05:30:00Z"))
+        XCTAssertEqual(progress(mapped.lines, "Completions")?.resetsAt, accountReset)
+    }
+
+    func testInvalidQuotaResetsFallBackToTheAccountDate() throws {
+        var body = makePaidBody()
+        body["quota_reset_date_utc"] = "invalid"
+        body["quota_snapshots"] = [
+            "chat": ["percent_remaining": 50, "quota_reset_at": -1],
+            "completions": ["percent_remaining": 90, "quota_reset_at": 2_000_000_000_000],
+        ]
+
+        let mapped = try CopilotUsageMapper.map(body: body)
+
+        let accountReset = try XCTUnwrap(EgasuISO8601.date(from: "2099-01-15T00:00:00Z"))
+        XCTAssertEqual(progress(mapped.lines, "Chat")?.resetsAt, accountReset)
+        XCTAssertEqual(progress(mapped.lines, "Completions")?.resetsAt, accountReset)
+    }
+
     func testSuppressesUnlimitedAndSentinelBuckets() throws {
         // 유료 plan의 chat/completions unlimited 보고(명시 플래그 + `-1` sentinel)는 억제 — Credits만 유지
         var body = makePaidBody()
@@ -301,8 +335,11 @@ final class CopilotUsageMapperTests: XCTestCase {
         let body: [String: Any] = [
             "copilot_plan": "business",
             "token_based_billing": true,
+            "quota_reset_date_utc": "2033-06-01T00:00:00Z",
             "quota_snapshots": [
-                "premium_interactions": ["entitlement": 0, "remaining": 0, "quota_id": "premium"]
+                "premium_interactions": [
+                    "entitlement": 0, "remaining": 0, "quota_id": "premium", "quota_reset_at": 2_000_000_000,
+                ]
             ],
         ]
 
