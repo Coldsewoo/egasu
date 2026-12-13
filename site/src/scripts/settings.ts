@@ -11,7 +11,10 @@ let render = (): void => {};
 let notify = (_mock: HTMLElement, _message: string): void => {};
 let verifyingTerminalHelper = false;
 const pending = new WeakMap<HTMLElement, { family: string; id: string; button: HTMLElement }>();
-const notificationPreferences = ['warningNotification', 'criticalNotification', 'closeToRunningOut', 'useItOrLoseItNotification', 'weeklyMonthlyResetReminders', 'quotaRecovered', 'codexCreditExpiry', 'codexResetWatch', 'antigravityResetWatch'];
+const notificationPreferences = [
+  'warningNotification', 'criticalNotification', 'closeToRunningOut', 'useItOrLoseItNotification', 'weeklyMonthlyResetReminders', 'quotaRecovered',
+  'claudeCreditExpiry', 'codexCreditExpiry', 'antigravityCreditExpiry', 'codexResetWatch', 'antigravityResetWatch',
+];
 const appOnlyPreferences = new Set([
   'launchAtLogin', 'autoStartSubscriptionTimers', ...notificationPreferences, 'shareAnonymousUsage', 'updateAutomatically', 'betaUpdates', 'logLevel',
 ]);
@@ -280,8 +283,8 @@ export function initPreviewSettings(refresh: () => void, showNotice: typeof noti
       const trigger = button.getBoundingClientRect();
       const row = button.closest('.am-item')!.getBoundingClientRect();
       const viewport = body.getBoundingClientRect();
-      const spaceBelow = viewport.bottom - row.bottom;
-      const spaceAbove = row.top - viewport.top;
+      const spaceBelow = Math.min(viewport.bottom, window.innerHeight) - row.bottom;
+      const spaceAbove = row.top - Math.max(viewport.top, 0);
       button.toggleAttribute('data-tooltip-above', spaceBelow < tooltip.height && spaceAbove > spaceBelow);
       const x = (edge: number): string => `${100 * (edge - row.left) / row.width}%`;
       button.style.setProperty('--am-info-hover-bridge',
@@ -293,9 +296,12 @@ export function initPreviewSettings(refresh: () => void, showNotice: typeof noti
       button.addEventListener('pointerenter', reveal);
       button.addEventListener('click', reveal);
     });
-    body.addEventListener('scroll', () => {
+    const reposition = (): void => {
       body.querySelectorAll<HTMLButtonElement>('.am-setting-info:not([data-tooltip-dismissed]):is(:hover, :focus)').forEach(place);
-    }, { passive: true });
+    };
+    body.addEventListener('scroll', reposition, { passive: true });
+    window.addEventListener('scroll', reposition, { passive: true });
+    window.addEventListener('resize', reposition);
   });
   document.addEventListener('change', (event) => {
     const input = event.target;
