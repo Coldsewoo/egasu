@@ -84,9 +84,11 @@ final class ClaudeOrganizationUsageIsolationTests: XCTestCase {
 
         let first = await refresh(firstLogin)
         XCTAssertEqual(first.quotaObservedAt, start)
+        XCTAssertEqual(first.credentialExpiry, Date(timeIntervalSince1970: 4_102_444_800))
         clock.withLock { $0 = start.addingTimeInterval(1) }
         let limited = await refresh(firstLogin)
         XCTAssertEqual(limited.usageRetryAfter, start.addingTimeInterval(901))
+        XCTAssertNil(limited.credentialExpiry)
         clock.withLock { $0 = start.addingTimeInterval(2) }
         let other = await refresh(otherOrganization)
 
@@ -107,6 +109,7 @@ final class ClaudeOrganizationUsageIsolationTests: XCTestCase {
         XCTAssertEqual(returned.usageRetryAfter, limited.usageRetryAfter)
         XCTAssertEqual(returned.quotaObservedAt, start)
         XCTAssertNil(returned.liveQuotaObservedAt)
+        XCTAssertNil(returned.credentialExpiry)
         XCTAssertEqual(orgAUsageCount.withLock { $0 }, 2)
         XCTAssertEqual(http.requests.filter { $0.url.path.hasSuffix("/profile") }.count, 4)
         for fixture in [firstLogin, otherOrganization, rotatedLogin] {

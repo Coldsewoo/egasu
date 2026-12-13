@@ -19,6 +19,22 @@ extension AppContainer {
         return AccountUsageCardPlanner.statusCardID(for: profile, profileIDsByCard: mapping)
     }
 
+    func tokenExpiryNotice(for cardID: String, now: Date) -> TokenExpiryNotice? {
+        guard let snapshot = dataStore.localSnapshots[cardID], snapshot.credentialExpiry != nil,
+            enablement.isEnabled(cardID), dataStore.refreshResults[cardID] == .succeeded,
+            dataStore.headerNotice(for: cardID) == nil
+        else { return nil }
+        let profileID = accountProfileID(for: cardID)
+        if let profileID {
+            guard let profile = accountProfiles.profile(id: profileID), accountStatusCardID(for: profile) == cardID,
+                dataStore.claimRefreshBinding(providerID: cardID) == .account(profile.identityKey),
+                let account = snapshot.liveQuotaAccountKey,
+                QuotaResetReminders.accountIdentity(for: snapshot, catalogIdentity: profile.identityKey) == account
+            else { return nil }
+        }
+        return tokenExpiryReminders.notice(for: snapshot, profileID: profileID, now: now)
+    }
+
     /// Keychain 접근 실패는 해당 카드만 수동 갱신하고, 나머지 문제는 계정 상세로 연결.
     func fixAccount(_ cardID: String, openAccount: (String) -> Void) {
         guard dataStore.needsKeychainApproval(cardID) else { return openAccount(cardID) }

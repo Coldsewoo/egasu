@@ -15,6 +15,19 @@ private func localNoon(_ day: String) -> Date {
     )!
 }
 
+/// 실제 JWT 형태 token 생성: `base64url(header).base64url({"exp":<epoch>}).sig`
+private func jwt(exp date: Date) -> String {
+    func b64url(_ string: String) -> String {
+        Data(string.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    let header = b64url(#"{"alg":"RS256","typ":"JWT"}"#)
+    let payload = b64url(#"{"exp":\#(Int(date.timeIntervalSince1970))}"#)
+    return "\(header).\(payload).sig"
+}
+
 final class CodexAuthStoreTests: XCTestCase {
     func testParsesHexEncodedAuthPayload() {
         let raw = #"{"tokens":{"access_token":"token"},"last_refresh":"2026-01-01T00:00:00.000Z"}"#
@@ -71,19 +84,6 @@ final class CodexAuthStoreTests: XCTestCase {
         let auth = CodexAuth(tokens: CodexTokens(accessToken: "token"), lastRefresh: nil)
 
         XCTAssertFalse(store.needsRefresh(auth))
-    }
-
-    /// 실제 JWT 형태 token 생성: `base64url(header).base64url({"exp":<epoch>}).sig`
-    private func jwt(exp date: Date) -> String {
-        func b64url(_ string: String) -> String {
-            Data(string.utf8).base64EncodedString()
-                .replacingOccurrences(of: "+", with: "-")
-                .replacingOccurrences(of: "/", with: "_")
-                .replacingOccurrences(of: "=", with: "")
-        }
-        let header = b64url(#"{"alg":"RS256","typ":"JWT"}"#)
-        let payload = b64url(#"{"exp":\#(Int(date.timeIntervalSince1970))}"#)
-        return "\(header).\(payload).sig"
     }
 
     func testCodexHomeNormalizesAuthenticationOverrides() {
@@ -854,6 +854,90 @@ final class CodexUsageMapperTests: XCTestCase {
 
 @MainActor
 final class CodexProviderTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testCredentialExpiryUsesExactAccessTokenExpiryForScopedFileAndFinalKeychainSource() async {
+        let expiry = now.addingTimeInterval(12 * 3600 + 37)
+        let auth = #"{"tokens":{"access_token":"\#(jwt(exp: expiry))"}}"#
+        let scoped = await credentialExpiry(file: auth)
+        let keychain = await credentialExpiry(keychain: auth, scope: .standard)
+
+        XCTAssertEqual(scoped, expiry)
+        XCTAssertEqual(keychain, expiry)
+    }
+
+    func testCredentialExpirySkipsRefreshableTokensEvenWhenRotationIsPaused() async {
+        let token = jwt(exp: now.addingTimeInterval(12 * 3600))
+        let auth = #"{"tokens":{"access_token":"\#(token)","refresh_token":"refresh"}}"#
+        for allowed in [true, false] {
+            let expiry = await credentialExpiry(file: auth, allowsRefresh: allowed)
+            XCTAssertNil(expiry, "allowsRefresh=\(allowed)")
+        }
+    }
+
+    func testCredentialExpiryDoesNotInferExpirationFromLastRefreshOrReportPastExpiry() async {
+        let last = EgasuISO8601.string(from: now.addingTimeInterval(-7 * 24 * 3600))
+        let opaque = await credentialExpiry(file: #"{"tokens":{"access_token":"opaque"},"last_refresh":"\#(last)"}"#)
+        let expired = await credentialExpiry(file: #"{"tokens":{"access_token":"\#(jwt(exp: now))"}}"#)
+        XCTAssertNil(opaque)
+        XCTAssertNil(expired)
+    }
+
+    func testCredentialExpirySkipsDefaultFileWithKeychainFallback() async {
+        let token = jwt(exp: now.addingTimeInterval(48 * 3600))
+        let fallback = jwt(exp: now.addingTimeInterval(12 * 3600))
+        let expiry = await credentialExpiry(
+            file: #"{"tokens":{"access_token":"\#(token)"}}"#,
+            keychain: #"{"tokens":{"access_token":"\#(fallback)"}}"#,
+            scope: .standard
+        )
+        XCTAssertNil(expiry)
+    }
+
+    func testCredentialExpiryExcludesExternallyManagedAndMixedCredentials() async {
+        let token = jwt(exp: now.addingTimeInterval(12 * 3600))
+        for file in [
+            #"{"auth_mode":"chatgptAuthTokens","tokens":{"access_token":"\#(token)"}}"#,
+            #"{"OPENAI_API_KEY":"key","tokens":{"access_token":"\#(token)"}}"#,
+        ] {
+            let expiry = await credentialExpiry(file: file)
+            XCTAssertNil(expiry)
+        }
+    }
+
+    private func credentialExpiry(
+        file: String? = nil,
+        keychain: String? = nil,
+        scope: CodexCredentialScope = .home(path: "/tmp/codex-home"),
+        allowsRefresh: Bool = true
+    ) async -> Date? {
+        let files = FakeFiles()
+        files.files["/tmp/codex-home/auth.json"] = file
+        let body = Data(#"{"available_count":0,"rate_limit":{"primary_window":{"used_percent":25}}}"#.utf8)
+        let http = FakeHTTPClient(response: HTTPResponse(statusCode: 200, headers: [:], body: body))
+        let provider = CodexProvider(
+            authStore: CodexAuthStore(
+                environment: FakeEnvironment(["CODEX_HOME": "/tmp/codex-home"]),
+                files: files,
+                keychain: FakeKeychain(keychain),
+                scope: scope,
+                now: { [now] in now }
+            ),
+            usageClient: CodexUsageClient(http: http),
+            logUsageScanner: CodexLogFixture.scanner(home: nil),
+            includeSharedUsage: false,
+            now: { [now] in now },
+            pricing: { .empty },
+            allowsCredentialRefresh: { allowsRefresh }
+        )
+        let snapshot = await provider.refresh()
+        XCTAssertEqual(snapshot.liveQuotaObservedAt, now)
+        XCTAssertNil(snapshot.errorCategory)
+        XCTAssertNil(snapshot.authenticationIssue)
+        XCTAssertFalse(http.requests.contains { $0.url == CodexUsageClient.refreshURL })
+        return snapshot.credentialExpiry
+    }
+
     func testNoUsageDataBadgeIsDroppedWhenLocalLogsHaveSpend() async throws {
         let now = localNoon("2026-02-20")
         let turnStart = now.addingTimeInterval(-2 * 3600)

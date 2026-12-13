@@ -374,9 +374,10 @@ final class ClaudeProvider: ProviderRuntime {
             }
         }
 
-        // 이력 수집 중 교체된 로그인에는 이전 초기화권을 연결하지 않음.
+        // 이력 수집 중 교체된 로그인에는 이전 초기화권과 토큰 만료 시각을 연결하지 않음.
+        var credentialExpiry: Date?
         var identityChanged = false
-        if mapped.liveQuotaObservedAt != nil {
+        if let observedAt = mapped.liveQuotaObservedAt {
             do {
                 let current = try await currentUsageCredentials(state)
                 if current != credentialGeneration {
@@ -391,10 +392,18 @@ final class ClaudeProvider: ProviderRuntime {
                     {
                         identityChanged = !Self.matchesUsageIdentity(identity, verified: verified)
                     }
+                } else if state.source != .desktop, state.source != .environment,
+                    credentialGeneration.candidates.count == 1,
+                    authStore.scope != .standard || state.sharedLoginRoute != nil || !authStore.allowsDesktopFallback,
+                    state.oauth.refreshToken?.nilIfEmpty == nil,
+                    let expiry = state.oauth.expiresAt, expiry.isFinite,
+                    expiry > observedAt.timeIntervalSince1970 * 1000
+                {
+                    credentialExpiry = Date(timeIntervalSince1970: expiry / 1000)
                 }
             } catch {
                 mapped.claudeResetCredits = nil
-                AppLog.warn(LogTag.auth("claude"), "could not verify sign-in for reset credits")
+                AppLog.warn(LogTag.auth("claude"), "could not verify sign-in for reset credits and token expiry")
             }
         }
 
@@ -429,6 +438,7 @@ final class ClaudeProvider: ProviderRuntime {
         snapshot.legacyClaudeSwitchIdentity = mapped.legacySwitchIdentity
         if identityChanged { snapshot.invalidateQuotaIdentity() }
         snapshot.claudeResetCredits = credits
+        snapshot.credentialExpiry = credentialExpiry
         return snapshot
     }
 

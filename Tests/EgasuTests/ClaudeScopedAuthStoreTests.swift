@@ -119,6 +119,7 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
             return XCTFail("the selected account must expose its current CLI session usage")
         }
         XCTAssertEqual(used, 25)
+        XCTAssertNil(snapshot.credentialExpiry)
         XCTAssertEqual(http.requests.map(\.url.path), ["/api/oauth/profile", "/api/oauth/usage"])
         XCTAssertFalse(http.requests.contains { $0.url.path.hasSuffix("/token") })
         XCTAssertEqual(keychain.currentUserValues[sharedService], expired)
@@ -237,6 +238,7 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
             return XCTFail("Default file authentication must expose session usage")
         }
         XCTAssertEqual(used, 25)
+        XCTAssertEqual(snapshot.credentialExpiry, Date(timeIntervalSince1970: 4_102_444_800))
         XCTAssertEqual(http.requests.map(\.url.path), ["/api/oauth/profile", "/api/oauth/usage"])
     }
 
@@ -262,7 +264,7 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testRotatedLoginDuringHistoryScanKeepsTheSameAccountBinding() async {
+    func testLoginReplacedDuringHistoryScanDoesNotReportPreviousTokenExpiry() async {
         for identity in [claudeUsageTestIdentity(), #"{"oauthAccount":{"accountUuid":"account-a"}}"#] {
             let snapshot = await replacingLoginDuringHistoryScan(identity: identity)
             XCTAssertNotNil(snapshot.liveQuotaObservedAt)
@@ -271,6 +273,7 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
                 UsageTimerObservation.accountKey(family: "claude", identity: "account-a|test-org")
             )
             XCTAssertFalse(snapshot.invalidatesQuotaIdentity)
+            XCTAssertNil(snapshot.credentialExpiry)
             XCTAssertNil(snapshot.refreshFailure)
         }
     }
@@ -284,6 +287,7 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
             XCTAssertTrue(snapshot.invalidatesQuotaIdentity)
             XCTAssertNil(snapshot.claudeResetCredits)
             XCTAssertNil(snapshot.line(label: "Rate Limit Resets"))
+            XCTAssertNil(snapshot.credentialExpiry)
             XCTAssertNil(snapshot.refreshFailure)
         }
     }
@@ -297,6 +301,7 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
         )
         XCTAssertFalse(snapshot.invalidatesQuotaIdentity)
         XCTAssertNil(snapshot.claudeResetCredits)
+        XCTAssertNil(snapshot.credentialExpiry)
         XCTAssertNil(snapshot.refreshFailure)
     }
 
@@ -349,6 +354,47 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
         )
 
         return await provider.refresh()
+    }
+
+    @MainActor
+    func testCredentialExpiryOmittedWhenDesktopOrAnotherStoredLoginCanTakeOver() async {
+        let environment = FakeEnvironment(["SHELL": "/bin/zsh"])
+        let service = ClaudeAuthStore.baseKeychainServiceName(environment: environment)
+        let keychain = ServiceKeychain(currentUserValues: [
+            service: #"{"claudeAiOauth":{"accessToken":"current","expiresAt":4102444800000,"scopes":["user:profile"]}}"#
+        ])
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        for allowsDesktopFallback in [true, false] {
+            let files = FakeFiles([home.appendingPathComponent(".claude.json").path: claudeUsageTestIdentity()])
+            if !allowsDesktopFallback {
+                files.files["~/.claude/.credentials.json"] =
+                    #"{"claudeAiOauth":{"accessToken":"fallback","scopes":["user:profile"]}}"#
+            }
+            let auth = ClaudeAuthStore(
+                environment: environment,
+                files: files,
+                keychain: keychain,
+                allowsDesktopFallback: allowsDesktopFallback
+            )
+            let response = HTTPResponse(
+                statusCode: 200,
+                headers: [:],
+                body: Data(#"{"five_hour":{"utilization":25}}"#.utf8)
+            )
+            let provider = ClaudeProvider(
+                authStore: auth,
+                usageClient: ClaudeUsageClient(httpClient: FakeHTTPClient(response: response)),
+                usageStateStore: isolatedClaudeUsageStore(),
+                logUsageScanner: ClaudeLogFixture.scanner(home: nil),
+                includeSharedUsage: false,
+                pricing: { TestPricing.bundled }
+            )
+
+            let snapshot = await provider.refresh()
+
+            XCTAssertNotNil(snapshot.liveQuotaObservedAt)
+            XCTAssertNil(snapshot.credentialExpiry)
+        }
     }
 
     func testScopedStoreNeverInheritsTheAmbientEnvironmentToken() {

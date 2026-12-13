@@ -99,11 +99,47 @@ final class KimiProviderTests: XCTestCase {
         let snapshot = await provider.refresh()
 
         XCTAssertNil(snapshot.errorCategory)
+        XCTAssertNil(snapshot.credentialExpiry)
         XCTAssertEqual(snapshot.plan, "Allegro")
         XCTAssertEqual(kimiProviderProgress(snapshot.lines, "Session")?.used, 25)
         XCTAssertEqual(kimiProviderProgress(snapshot.lines, "Weekly")?.used, 60)
         XCTAssertEqual(http.requests.count, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.lockURL.path))
+    }
+
+    func testOnlyExpiringOAuthLoginsWithoutRefreshTokensReportCredentialExpiry() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let expiry = now.addingTimeInterval(3_600)
+        let legacy = fixture.root.appendingPathComponent(".kimi/credentials/kimi-code.json")
+        let cases: [(URL, String?, Date?, Date?)] = [
+            (fixture.credential, nil, expiry, expiry),
+            (legacy, nil, expiry, expiry),
+            (fixture.credential, "refresh", expiry, nil),
+            (legacy, "refresh", expiry, nil),
+            (fixture.credential, nil, nil, nil),
+            (fixture.credential, nil, Date(timeIntervalSince1970: 0), nil),
+        ]
+        for (credential, refresh, expiresAt, expected) in cases {
+            let files = FakeFiles([
+                credential.path: credentialJSON(access: "valid", refresh: refresh, expiresAt: expiresAt)
+            ])
+            let http = KimiRecordingHTTPClient { _ in
+                HTTPResponse(statusCode: 200, headers: [:], body: Self.usageBody)
+            }
+            let provider = makeProvider(
+                fixture: fixture,
+                files: files,
+                http: http,
+                environment: FakeEnvironment(["KIMI_CODE_HOME": fixture.root.path, "KIMI_DISABLE_OAUTH_LOCK": "1"])
+            )
+
+            let snapshot = await provider.refresh()
+
+            XCTAssertNil(snapshot.errorCategory)
+            XCTAssertEqual(snapshot.credentialExpiry, expected)
+            XCTAssertEqual(http.requests.map(\.url), [KimiUsageClient.usageURL])
+        }
     }
 
     func testNonExpiringCurrentTokenFetchesWithoutRefresh() async throws {

@@ -97,6 +97,35 @@ final class GrokCollectionSafetyTests: XCTestCase {
         XCTAssertNil(snapshot.errorCategory)
     }
 
+    func testOnlySingleNonRefreshableOIDCLoginUsesJWTExpiry() async throws {
+        let expiry = instant.addingTimeInterval(24 * 3600)
+        let payload = Data(#"{"exp":\#(Int(expiry.timeIntervalSince1970))}"#.utf8).base64EncodedString()
+        let token = "header.\(payload).signature"
+        let login = ["key": token, "auth_mode": "oidc"]
+        let cases: [([[String: String]], Date?)] = [
+            ([login], expiry),
+            ([login, login], nil),
+            ([["key": token]], nil),
+            ([["key": token, "auth_mode": "external", "oidc_issuer": "https://auth.x.ai"]], nil),
+            ([["key": token, "auth_mode": "oidc", "refresh_token": "secret"]], nil),
+            ([["key": token, "auth_mode": "oidc", "refresh": "secret"]], nil),
+            ([["key": "opaque", "auth_mode": "oidc", "expires_at": "2026-11-01T13:00:00Z"]], nil),
+        ]
+        for (entries, expected) in cases {
+            let document = Dictionary(
+                uniqueKeysWithValues: entries.enumerated().map { ("https://auth.x.ai::\($0)", $1) }
+            )
+            let data = try JSONSerialization.data(withJSONObject: document)
+            let auth = FakeFiles([GrokAuthStore.authPath: String(decoding: data, as: UTF8.self)])
+            let http = GrokCollectionHTTP()
+            let snapshot = await makeProvider(files: GrokCollectionFiles(), auth: auth, http: http).refresh()
+
+            XCTAssertNil(snapshot.errorCategory)
+            XCTAssertEqual(snapshot.credentialExpiry, expected)
+            XCTAssertEqual(http.requests.map(\.url), [GrokUsageClient.creditsConfigURL, GrokUsageClient.settingsURL])
+        }
+    }
+
     func testUnsupportedAuthNeverReachesSubscriptionAPI() async {
         let http = GrokCollectionHTTP()
         let auth = FakeFiles([GrokAuthStore.authPath: #"{"xai::api_key":{"key":"api","auth_mode":"api_key"}}"#])

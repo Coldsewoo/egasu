@@ -400,6 +400,18 @@ struct CodexAuthStore: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// 기본 파일은 대체 경로가 있고, 외부 인증은 갱신 주체를 확인할 수 없어 제외.
+    func manualSignInExpiry(for state: CodexAuthState) -> Date? {
+        guard scope != .standard || state.source == .keychain,
+            let tokens = state.auth.tokens, tokens.refreshToken?.isEmpty ?? true,
+            state.auth.apiKey?.nilIfEmpty == nil, let token = tokens.accessToken,
+            let text = state.sourceText, let document = ProviderParse.jsonObjectWithHexFallback(text),
+            document["auth_mode"] == nil || document["auth_mode"] as? String == "chatgpt",
+            let expiry = accessTokenExpiresAt(token), expiry.timeIntervalSince1970.isFinite
+        else { return nil }
+        return expiry
+    }
+
     /// Access token의 선제 refresh 필요 여부 — JWT `exp` 우선, `codex` CLI와 동일 판정.
     /// 8일 wall-clock age는 `exp` 미판독 token 전용 fallback — 단독 적용 시 유효한 token까지 refresh해 `refresh_token_reused` 유발 (issue #516).
     func needsRefresh(_ auth: CodexAuth) -> Bool {
