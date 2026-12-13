@@ -152,11 +152,15 @@ final class UsageTimerCoordinator<Session: UsageTimerPreparedSession> {
             {
                 report(candidate.providerID, candidate.bindingID, candidate.observation.timerID, nil)
             }
-            guard change != .unchanged,
-                change == .changed || checkUnconfirmedReset || observation.startRule == .missingReset
-                    || preparationRetries.contains(observation.storageKey),
-                observation.canStart(at: now()),
-                try canPrepare(candidate, reportLimit: change == .changed)
+            guard observation.canStart(at: now()) else { return true }
+            if change == .unchanged {
+                // 지난 리셋 시각이 그대로면 전송 없이 상한 경고만 갱신.
+                if observation.startRule == .missingReset { _ = try checkSendLimit(candidate, reportLimit: true) }
+                return true
+            }
+            let reportLimit = change == .changed || observation.startRule == .missingReset
+            guard reportLimit || checkUnconfirmedReset || preparationRetries.contains(observation.storageKey),
+                try canPrepare(candidate, reportLimit: reportLimit)
             else { return true }
         } catch {
             let message =
@@ -508,11 +512,13 @@ final class UsageTimerCoordinator<Session: UsageTimerPreparedSession> {
             awaitingReset[observation.storageKey] = waiting
             return
         }
-        if change == .unchanged,
-            let previous = waiting.lastObservation,
-            UsageTimerObservation.resetTimesMatch(previous.rawResetAt, reset),
-            observation.observedAt.timeIntervalSince(previous.observedAt) >= UsageTimerObservation.verificationInterval
-        {
+        let stableReset =
+            waiting.lastObservation.map { previous in
+                change == .unchanged && UsageTimerObservation.resetTimesMatch(previous.rawResetAt, reset)
+                    && observation.observedAt.timeIntervalSince(previous.observedAt)
+                        >= UsageTimerObservation.verificationInterval
+            } ?? false
+        if observation.startRule == .missingReset || stableReset {
             awaitingReset[observation.storageKey] = nil
             reportedSendLimits[observation.accountKey]?[observation.timerID] = nil
             if current(candidate) {
@@ -534,7 +540,7 @@ final class UsageTimerCoordinator<Session: UsageTimerPreparedSession> {
             && isCurrent(candidate.providerID, candidate.bindingID, candidate.observation.accountKey)
     }
 
-    private func canPrepare(_ candidate: Candidate, reportLimit: Bool = true) throws -> Bool {
+    private func checkSendLimit(_ candidate: Candidate, reportLimit: Bool) throws -> Bool {
         let observation = candidate.observation
         let accountKey = candidate.observation.storageKey
         if let until = try store.sendLimitResetsAt(
@@ -550,15 +556,20 @@ final class UsageTimerCoordinator<Session: UsageTimerPreparedSession> {
                 reportedSendLimits[observation.accountKey, default: [:]][observation.timerID] = until
                 awaitingReset[accountKey] = PendingVerification(lastObservation: candidate.observation)
             }
-            return false
+            return true
         }
         if reportedSendLimits[observation.accountKey]?.removeValue(forKey: observation.timerID) != nil {
             awaitingReset[accountKey] = nil
             report(candidate.providerID, candidate.bindingID, candidate.observation.timerID, nil)
         }
+        return false
+    }
+
+    private func canPrepare(_ candidate: Candidate, reportLimit: Bool = true) throws -> Bool {
+        if try checkSendLimit(candidate, reportLimit: reportLimit) { return false }
         guard
             let state = try store.revalidationState(
-                accountKey: accountKey,
+                accountKey: candidate.observation.storageKey,
                 now: now(),
                 budgetWindow: candidate.observation.budgetWindow
             )
