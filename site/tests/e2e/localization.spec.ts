@@ -83,6 +83,15 @@ test('Korean applies immediately to settings, accounts, dashboard details, and m
   await expect(spend.getByRole('radio', { name: '오늘', exact: true })).toBeVisible();
   await expect(spend.locator('[data-state="today:tokens"] .am-ring-center')).toContainText('백만');
 
+  const claude = app.locator('[data-card="claude-account-1"]');
+  await expect(claude.locator('.am-reset-trigger')).toContainText('4개 보유');
+  await claude.locator('.am-reset-trigger').click();
+  const claudeDetails = claude.getByRole('dialog', { name: '한도 초기화권', exact: true });
+  await expect(claudeDetails.locator('.am-reset-kind')).toHaveText(['전체', 'Fable', '5시간', '주간']);
+  await expect(claudeDetails.locator('.am-reset-date').last()).toHaveText('만료일 미확인');
+  await expect(claudeDetails.locator('.am-reset-countdown').last()).toHaveText('1개 보유');
+  await claude.locator('.am-reset-trigger').click();
+
   const codex = app.locator('[data-card="codex-account-1"]');
   await expect(codex.locator('.am-account-caption [data-account-name]')).toHaveText('계정 1');
   await expect(codex.locator('[data-metric="codex.session"] .am-metric-label')).toHaveText('세션');
@@ -98,7 +107,7 @@ test('Korean applies immediately to settings, accounts, dashboard details, and m
   const resetDetails = codex.getByRole('dialog', { name: '한도 초기화권', exact: true });
   await expect(resetDetails).toBeVisible();
   await expect(resetDetails.locator('.am-reset-date')).toHaveText(['10월 31일 10:00', '11월 7일 10:00']);
-  await expect(resetDetails.locator('.am-reset-countdown')).toHaveText(['4일 19시간', '11일 19시간']);
+  await expect(resetDetails.locator('.am-reset-countdown')).toHaveText(['4일 20시간', '11일 20시간']);
   await codex.locator('.am-reset-trigger').click();
   await expect(resetDetails).toBeHidden();
 
@@ -196,6 +205,20 @@ test('language cycles through Korean, Japanese, and English across interactive a
   await expect(codex.locator('.am-forecast .am-headline')).toHaveText('65% chance');
   await expect(codex.locator('.am-forecast .abs')).toHaveText('Tue 10:00');
   await expect(app.locator('.am-spend-card [data-period="today"]')).toHaveText('Today');
+});
+
+test('Japanese Codex reset credit counts match the menu bar accessibility label', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('openusage.site.preview.v1', JSON.stringify({
+    preferences: { language: '日本語', menuBarItems: 'Pinned Only' },
+    activeAccounts: {}, pinnedMetrics: ['codex.rateLimitResets@account-1'],
+  })));
+  await openHome(page);
+  const app = page.locator('[data-mock]');
+  await settings(app);
+  await app.locator('[data-settings-tab="Display"]').click();
+  const item = app.locator('[data-menu-bar-preview]').getByRole('img');
+  await expect(item).toContainText('2回利用可能');
+  await expect(item).toHaveAccessibleName('Codex アカウント1 制限リセット権 2回利用可能');
 });
 
 test('localized switch actions preserve the saved custom account name', async ({ page }) => {

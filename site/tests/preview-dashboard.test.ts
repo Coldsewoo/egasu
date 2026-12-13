@@ -234,6 +234,9 @@ test('each reported fixture row maps to a descriptor and rendered example', () =
       assert.ok(lines.some((line) => line.id === id && line.row.kind === row.kind), id);
     }
   }
+  assert.deepEqual(orderedMetrics(state, 'claude', 'account-1').slice(2, 5).map((row) => row.id),
+    ['claude.fable', 'claude.rateLimitResets', 'claude.trend']);
+  assert.equal(lines.filter((line) => line.id === 'claude.rateLimitResets').length, 2);
   assert.equal(lines.filter((line) => line.id === 'codex.resetWatch').length, 1);
   assert.equal(lines.filter((line) => line.id === 'codex.rateLimitResets').length, 2);
 });
@@ -263,7 +266,7 @@ test('Antigravity shows its Reset Watch without votes and banked resets in nativ
   assert.equal(forecast.kind, 'forecast');
   assert.ok(forecast.kind === 'forecast' && forecast.voteShare === undefined);
   assert.deepEqual(lines.find((line) => line.id === 'antigravity.bankedResets')!.row,
-    { kind: 'text', label: 'Banked Resets', values: ['2 available'] });
+    { kind: 'text', label: 'Banked Resets', values: ['2 held'] });
 });
 
 test('showing an account limit restores its warning without pinning it again', () => {

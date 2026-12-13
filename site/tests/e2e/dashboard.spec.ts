@@ -201,13 +201,15 @@ test('All Usage shows reported rows without expanding an On Demand section', asy
   await expect(claude.locator('[data-expand]')).toHaveCount(0);
   await accountDetail(page, 'claude');
   const detail = app.locator('[data-scr="account:claude:account-1"]');
-  for (const metric of ['claude.session', 'claude.weekly', 'claude.fable']) {
+  for (const metric of ['claude.session', 'claude.weekly', 'claude.fable', 'claude.rateLimitResets']) {
     await detail.locator(`[data-metric-toggle="${metric}"]`).click();
   }
   await app.getByRole('button', { name: 'Back', exact: true }).click();
   await app.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(claude.locator('[data-metric="claude.trend"]')).toBeVisible();
   await expect(claude.locator('[data-metric="claude.weekly"]')).toBeHidden();
+  await expect(claude.locator('[data-metric="claude.rateLimitResets"]')).toBeHidden();
+  await expect(app.locator('[data-card="claude-account-2"] [data-metric="claude.rateLimitResets"]')).toBeVisible();
 });
 
 test('pinning a private metric moves it to Priority and hiding it clears only that account', async ({ page }) => {

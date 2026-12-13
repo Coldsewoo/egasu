@@ -14,6 +14,15 @@ test('subscription timer automation defaults on and restores the saved choice', 
   assert.equal(restorePreviewState({ preferences: {}, activeAccounts: {} }).preferences.autoStartSubscriptionTimers, true);
 });
 
+test('automatic update checks default off and preserve saved choices', () => {
+  assert.equal(initialPreviewState().preferences.updateAutomatically, false);
+  assert.equal(restorePreviewState({ preferences: {}, activeAccounts: {} }).preferences.updateAutomatically, false);
+  for (const updateAutomatically of [true, false]) {
+    const restored = restorePreviewState({ preferences: { updateAutomatically }, activeAccounts: {} });
+    assert.equal(restored.preferences.updateAutomatically, updateAutomatically);
+  }
+});
+
 test('panel enlargement defaults off and restores either saved choice', () => {
   const initial = initialPreviewState();
   assert.equal(initial.preferences.panelZoom, false);

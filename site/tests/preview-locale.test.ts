@@ -50,8 +50,8 @@ test('standalone reset countdowns use native compact durations in Korean and Jap
   const ko = translator('ko');
   const ja = translator('ja');
   for (const [source, korean, japanese] of [
-    ['4d 19h', '4일 19시간', '4日 19時間'],
-    ['11d 19h', '11일 19시간', '11日 19時間'],
+    ['4d 20h', '4일 20시간', '4日 20時間'],
+    ['11d 20h', '11일 20시간', '11日 20時間'],
     ['18h 30m', '18시간 30분', '18時間 30分'],
     ['4m', '4분', '4分'],
     ['4d+', '4일+', '4日+'],
