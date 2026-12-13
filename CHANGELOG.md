@@ -2,6 +2,33 @@
 
 This changelog starts with v0.8.0, the first release of this fork.
 
+## v1.1.2
+
+### New Features
+
+- Claude Code·Codex·Grok·Kimi에서 직접 다시 로그인해야 하는 계정은 토큰 만료 48시간 전과 12시간 전부터 **확인 필요**와 계정 상세에 표시.
+  외부 로그인이 필요한 경우 계정 상세에서 다시 로그인할 CLI 안내.
+  닫은 안내는 앱을 다시 열어도 같은 계정의 같은 만료 시각과 단계에서 다시 표시되지 않음.
+  [#354](https://github.com/kimchanhyung98/egasu/pull/354) by @kimchanhyung98
+- 계정 상세 상단에서 사용량 조회 실패 사유 확인 가능.
+  Claude·Codex 등록 계정에는 필요한 경우 다시 로그인하거나 Keychain 접근을 승인할 수 있는 버튼 표시.
+  상태 행을 펼쳐 로그인·전환·삭제 실패 사유 확인 가능.
+  [#356](https://github.com/kimchanhyung98/egasu/pull/356) by @kimchanhyung98
+
+### Bug Fixes
+
+- Claude·Codex에서 갱신 응답의 액세스 토큰이 비어 있으면 기존 로그인 유지.
+  새 갱신 토큰이나 Codex ID 토큰이 비어 있으면 해당 토큰의 기존 값 유지.
+  [#355](https://github.com/kimchanhyung98/egasu/pull/355) by @kimchanhyung98
+- Codex 계정 전환 시 같은 워크스페이스의 다른 사용자 인증을 덮어쓰지 않도록 보호.
+  전환이나 선택 저장이 실패하면 이전 상태로 복원을 시도하고 CLI가 그사이 저장한 로그인은 유지.
+  소프트 한도 검사는 현재 로그인으로 한도를 다시 조회.
+  [#355](https://github.com/kimchanhyung98/egasu/pull/355) by @kimchanhyung98
+
+### Changelog
+
+**Full Changelog**: [v1.1.1...v1.1.2](https://github.com/kimchanhyung98/egasu/compare/76824f6a809d377a94a5bcdae1e44bf927c6cf88...ef17e7848e0f4e35e2991e76985ae6fdf9e97895)
+
 ## v1.1.1
 
 ### New Features
