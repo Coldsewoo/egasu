@@ -130,6 +130,7 @@ Spotlight에서도 `egasu`, `openusage`, `usage`로 검색해 앱 실행 가능.
   [프로바이더 섹션 공유 이미지](/docs/dashboard.md#공유)는 표시 중인 모든 계정과 지표 순서를 반영.
 - **[계정 전환](/docs/cli.md#계정).** Claude·Codex의 기본 인증 저장소를 쓰는 새 CLI 세션에 선택한 로그인 적용.
   Codex 계정 전환마다 `~/.codex/config.toml`의 `cli_auth_credentials_store`가 `auto` 또는 `keyring`이면 `file`로 변경.
+  전환이나 선택 저장에 실패하면 이전 로그인·설정·계정 선택의 복원을 시도하며, 그사이 CLI가 저장한 새 로그인은 유지.
   프로젝트에서 별도로 지정한 인증 저장소가 홈 설정보다 우선.
   업데이트 후 첫 실행에서 이전 OpenUsage의 Claude 셸 함수를 확인하고 [CLI 로그인 이전](/docs/accounts.md#이전-claude-셸-함수-정리)을 완료하면 해당 함수 제거.
   이전이 보류되면 Accounts에서 사유 안내.
@@ -186,6 +187,7 @@ Spotlight에서도 `egasu`, `openusage`, `usage`로 검색해 앱 실행 가능.
   기본 갱신 주기는 Claude 15분, 나머지 프로바이더 5분.
   Cursor 조회 실패 시 현재 로그인과 일치하는 마지막 정상 사용량만 표시.
   계정·키 교체 뒤 늦게 끝난 인증 확인으로 더 최신 사용량을 지우지 않음.
+  Claude·Codex의 토큰 갱신 응답에 액세스 토큰이 없거나 공백뿐이면 기존 로그인 유지.
   Claude·Codex·Grok·Antigravity·OpenCode 로컬 사용 내역은 조회 시각까지의 기록만 합산.
   오래된 로그 파싱 캐시를 정리할 때 다른 조회가 최근 사용한 캐시는 유지.
 - **[iCloud 동기화](/docs/icloud-sync.md).** 여러 Mac의 사용 내역을 선택적으로 합산.
@@ -205,6 +207,7 @@ Spotlight에서도 `egasu`, `openusage`, `usage`로 검색해 앱 실행 가능.
   한도 조회 실패 뒤 수집한 로컬 이력과 경고는 같은 계정의 세션 조회에 반영.
   CLI가 포함된 앱의 설정·저장 경로 사용.
   `egasu soft-limit check <card-id>`의 종료 코드로 새 CLI 작업의 시작 여부를 결정할 수 있음.
+  Codex 소프트 한도 검사는 같은 워크스페이스의 다른 사용자와 구분하기 위해 현재 로그인으로 한도를 다시 조회.
   새 설치에서 CLI로 먼저 사용량을 조회해도 앱을 처음 열 때 로컬 프로바이더를 탐지.
   첫 조회 전에 기존 API 키와 Claude의 조회 대기·마지막 정상 사용량 이전.
   기존 Claude 조회가 진행 중이면 완료 후 재시도.
