@@ -157,6 +157,16 @@ extension PricingSupplement {
                 ? try container.decode([String: Entry].self, forKey: .pricingV2) : [:]
             fastMultipliers = try container.decodeIfPresent([String: Double].self, forKey: .fastMultipliers)
             exactFastMultipliers = try container.decodeIfPresent([String: Double].self, forKey: .exactFastMultipliers)
+            let multipliers: [(CodingKeys, [String: Double]?)] = [
+                (.fastMultipliers, fastMultipliers), (.exactFastMultipliers, exactFastMultipliers),
+            ]
+            for case let (key, map?) in multipliers where map.values.contains(where: { !$0.isFinite || $0 <= 0 }) {
+                throw DecodingError.dataCorruptedError(
+                    forKey: key,
+                    in: container,
+                    debugDescription: "Expected a finite positive Fast multiplier"
+                )
+            }
             aliasRules = try container.decode([Rule].self, forKey: .aliasRules)
             aliasRulesV2 =
                 container.contains(.aliasRulesV2)
@@ -176,6 +186,17 @@ extension PricingSupplement {
                 outputPerMillion = try container.decode(Double.self, forKey: .outputPerMillion)
                 cacheWritePerMillion = try container.decodeIfPresent(Double.self, forKey: .cacheWritePerMillion)
                 cacheReadPerMillion = try container.decodeIfPresent(Double.self, forKey: .cacheReadPerMillion)
+                let rates: [(CodingKeys, Double?)] = [
+                    (.inputPerMillion, inputPerMillion), (.outputPerMillion, outputPerMillion),
+                    (.cacheWritePerMillion, cacheWritePerMillion), (.cacheReadPerMillion, cacheReadPerMillion),
+                ]
+                for case let (key, value?) in rates where !value.isFinite || value < 0 {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: key,
+                        in: container,
+                        debugDescription: "Expected a finite nonnegative rate"
+                    )
+                }
                 longContext =
                     container.contains(.longContext)
                     ? try container.decode(LongContext.self, forKey: .longContext) : nil

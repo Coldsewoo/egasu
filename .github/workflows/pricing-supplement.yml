@@ -105,7 +105,13 @@ jobs:
                   if not isinstance(rule.get("canonical"), str) or not rule["canonical"]:
                       problems.append(f"{section} pattern {rule['pattern']!r} has no canonical")
           for field in ("fast_multipliers", "fast_multipliers_exact"):
-              for model, multiplier in (supplement.get(field) or {}).items():
+              multipliers = supplement.get(field)
+              if multipliers is None:
+                  continue
+              if not isinstance(multipliers, dict):
+                  problems.append(f"{field} must be an object")
+                  continue
+              for model, multiplier in multipliers.items():
                   if type(multiplier) not in (int, float) or not math.isfinite(multiplier) or multiplier <= 0:
                       problems.append(f"{field}[{model}] must be a positive number")
           if problems:

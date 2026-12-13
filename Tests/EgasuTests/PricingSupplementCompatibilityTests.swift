@@ -3,6 +3,46 @@ import XCTest
 @testable import Egasu
 
 final class PricingSupplementCompatibilityTests: XCTestCase {
+    func testRejectsNegativeBaseRatesInBothPriceTables() throws {
+        let fields = ["input_per_million", "output_per_million", "cache_write_per_million", "cache_read_per_million"]
+        for section in ["pricing", "pricing_v2"] {
+            for field in fields {
+                var rates = Dictionary(uniqueKeysWithValues: fields.map { ($0, 1.0) })
+                rates[field] = -0.5
+                var feed: [String: Any] = ["pricing": [:], "alias_rules": []]
+                feed[section] = ["model": rates]
+                let data = try JSONSerialization.data(withJSONObject: feed)
+                XCTAssertThrowsError(try PricingSupplement.decode(from: data), "\(section).\(field)")
+            }
+        }
+    }
+
+    func testRejectsNonpositiveFastMultipliersInBothMaps() throws {
+        for section in ["fast_multipliers", "fast_multipliers_exact"] {
+            for value in [0, -1] {
+                let feed: [String: Any] = ["pricing": [:], "alias_rules": [], section: ["valid": 2, "model": value]]
+                let data = try JSONSerialization.data(withJSONObject: feed)
+                XCTAssertThrowsError(try PricingSupplement.decode(from: data), "\(section): \(value)")
+            }
+        }
+    }
+
+    func testZeroRatesAndNullOptionalValuesRemainValid() throws {
+        let json = #"""
+            {
+              "pricing": {
+                "free": {"input_per_million": 0, "output_per_million": 0,
+                         "cache_read_per_million": null, "cache_write_per_million": 0}
+              },
+              "fast_multipliers": null, "fast_multipliers_exact": null, "alias_rules": []
+            }
+            """#
+        let supplement = try PricingSupplement.decode(from: Data(json.utf8))
+        let rates = try XCTUnwrap(supplement.pricing["free"])
+        XCTAssertEqual(rates.costDollars(for: .init(input: 1, cacheWrite5m: 1, cacheRead: 1, output: 1)), 0)
+        XCTAssertEqual(rates.fastMultiplier, 1)
+    }
+
     func testOptionalExactMultipliersDecodeAndTakePrecedenceForDeclaredModels() throws {
         let json = #"""
             {
