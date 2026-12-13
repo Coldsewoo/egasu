@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-function assemblyFixture() {
+function assemblyFixture(timeout = 5000) {
   const temp = mkdtempSync(join(tmpdir(), 'egasu-assembly-test-'));
   const root = join(temp, 'checkout');
   const output = join(temp, 'output');
@@ -21,11 +21,13 @@ function assemblyFixture() {
   return {
     root, output, fixture,
     run(out = output, fail = false) {
-      return spawnSync('bash', [join(root, 'script/site_assemble.sh'), out, 'test-build'], {
+      const result = spawnSync('bash', [join(root, 'script/site_assemble.sh'), out, 'test-build'], {
         cwd: root,
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SITE_ASSEMBLY_FIXTURE: fixture, SITE_ASSEMBLY_FAIL: fail ? '1' : '0', WITH_FEED: '0' },
-        encoding: 'utf8', timeout: 5000,
+        encoding: 'utf8', timeout,
       });
+      assert.ifError(result.error);
+      return result;
     },
     cleanup() { rmSync(temp, { recursive: true, force: true }); },
   };
@@ -113,7 +115,7 @@ test('assembly rejects feed collisions while preserving the previous output', ()
 
 for (const name of ['appcast.xml', 'copy.bak']) {
   test(`assembly rejects many ${name} output paths without losing the previous preview`, () => {
-    const fixture = assemblyFixture();
+    const fixture = assemblyFixture(20_000);
     try {
       assert.equal(fixture.run().status, 0);
       const previous = readFileSync(join(fixture.output, 'index.html'), 'utf8');

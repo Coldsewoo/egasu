@@ -341,8 +341,9 @@ test('new feature tours show forecasts, credit count, and guides without leaking
   await tour.locator('[data-tour-tab="reset-watch"]').click();
   const forecast = tour.locator('[data-metric="codex.resetWatch"]');
   await expect(forecast).toBeInViewport();
-  await expect(tour.locator('.am-reset-trigger')).toBeInViewport();
-  await expect(tour.locator('.am-reset-detail')).toBeHidden();
+  const resets = tour.locator('[data-metric="codex.rateLimitResets"]');
+  await expect(resets.locator('.am-reset-trigger')).toBeInViewport();
+  await expect(resets.locator('.am-reset-detail')).toBeHidden();
   await expect(tour.locator('[data-tour-description="reset-watch"]')).toContainText('비공식 공개 예측');
   await tour.locator('[data-tour-tab="soft-limit"]').click();
   await expect(tour.locator('[data-metric="codex.weekly"] .am-soft-marker')).toBeVisible();
@@ -369,7 +370,8 @@ test('reset credit details float above the dashboard without changing card heigh
   const detail = card.getByRole('dialog', { name: 'Rate Limit Resets', exact: true });
   await expect(detail).toBeVisible();
   await expect(detail).toBeFocused();
-  await expect(detail.locator('.am-reset-countdown')).toHaveText(['4d 19h', '11d 19h']);
+  await expect(detail.locator('.am-reset-date')).toHaveText(['Oct 31 at 10:00', 'Nov 7 at 10:00']);
+  await expect(detail.locator('.am-reset-countdown')).toHaveText(['4d 20h', '11d 20h']);
   await expect(detail.getByRole('button')).toHaveCount(0);
   expect(await card.evaluate((element) => element.getBoundingClientRect().height)).toBeCloseTo(height, 1);
   const bounds = await detail.boundingBox();
@@ -391,6 +393,26 @@ test('reset credit details float above the dashboard without changing card heigh
   expect(external).toEqual([]);
 });
 
+test('Claude shows read-only reset types and expiry dates for each account', async ({ page, isMobile }) => {
+  await openHome(page);
+  await allUsage(page);
+  const app = page.locator('[data-mock]');
+  const first = app.locator('[data-card="claude-account-1"] [data-metric="claude.rateLimitResets"]');
+  const trigger = first.locator('.am-reset-trigger');
+  await expect(trigger).toContainText('4 held');
+  await expect(app.locator('[data-card="claude-account-2"] .am-reset-trigger')).toContainText('1 held');
+  if (isMobile) await trigger.tap();
+  else await trigger.click();
+  const detail = first.getByRole('dialog', { name: 'Rate Limit Resets', exact: true });
+  await expect(detail).toBeVisible();
+  await expect(detail.locator('.am-reset-kind')).toHaveText(['Full', 'Fable', '5 Hours', 'Weekly']);
+  await expect(detail.locator('.am-reset-date')).toHaveText(['Oct 28 at 18:00', 'Oct 29 at 10:00', 'Nov 5 at 10:00', 'Expiry unknown']);
+  await expect(detail.locator('.am-reset-countdown')).toHaveText(['2d 4h', '2d 20h', '9d 20h', '1 held']);
+  await expect(detail.getByRole('button')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+});
+
 test('Antigravity shows a vote-free Reset Watch and read-only banked reset details', async ({ page, isMobile }) => {
   await openHome(page);
   await allUsage(page);
@@ -400,7 +422,7 @@ test('Antigravity shows a vote-free Reset Watch and read-only banked reset detai
   await expect(forecast.locator('.am-votes')).toHaveCount(0);
   const trigger = card.locator('[data-metric="antigravity.bankedResets"] .am-reset-trigger');
   await trigger.scrollIntoViewIfNeeded();
-  await expect(trigger).toContainText('2 available');
+  await expect(trigger).toContainText('2 held');
   if (isMobile) await trigger.tap();
   else await trigger.click();
   const detail = card.getByRole('dialog', { name: 'Banked Resets', exact: true });

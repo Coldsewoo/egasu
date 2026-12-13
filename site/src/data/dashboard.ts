@@ -68,6 +68,7 @@ export const cards: Card[] = [
         resetAbsolute: 'Resets Oct 27 at 22:00', resetRelative: 'Resets in 1d 8h' },
     ],
     onDemand: [
+      { kind: 'text', label: 'Rate Limit Resets', values: ['4 held'] },
       { kind: 'trend', label: 'Usage Trend', bars: [0.12, 0.18, 0.1, 0.24, 0.14, 0.08, 0.15, 0.35, 0.24, 0.16, 0.52, 0.31, 0.28, 0.19, 0.42, 0.71, 0.39, 0.28, 0.44, 0.21, 0.33, 0.88, 0.6, 0.34, 0.45, 0.29, 0.51, 0.38, 0.63, 0.25] },
       { kind: 'text', label: 'Today', values: ['$32.27', '74.6M tokens'] },
       { kind: 'text', label: 'Yesterday', values: ['$41.30', '52.1M tokens'] },
@@ -80,6 +81,9 @@ export const cards: Card[] = [
           { kind: 'bounded', label: 'Session', periodHours: 5, used: 12, limit: 100, elapsed: 0.39, ...sessionReset },
           { kind: 'bounded', label: 'Weekly', periodHours: 168, used: 35, limit: 100, elapsed: 0.52,
             resetAbsolute: 'Resets Oct 29 at 21:00', resetRelative: 'Resets in 3d 7h' },
+        ],
+        onDemand: [
+          { kind: 'text', label: 'Rate Limit Resets', values: ['1 held'] },
         ],
       },
     ],
@@ -171,7 +175,7 @@ export const cards: Card[] = [
       // 활성 watch strong의 고정 예측값. 커뮤니티 투표가 없어 투표율 없음.
       { kind: 'forecast', label: 'Reset Watch', probability: 80,
         resetAbsolute: 'By today at 18:00', resetRelative: 'Within 4h 52m' },
-      { kind: 'text', label: 'Banked Resets', values: ['2 available'] },
+      { kind: 'text', label: 'Banked Resets', values: ['2 held'] },
     ],
     links: [],
   },

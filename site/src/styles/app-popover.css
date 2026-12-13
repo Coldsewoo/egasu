@@ -246,7 +246,8 @@
 .am-reset-detail::before { content: ''; position: absolute; left: calc(var(--reset-arrow-x, 85%) - 5px); bottom: -6px; width: 10px; height: 10px; transform: rotate(45deg); background: inherit; border-right: 1px solid var(--am-sep); border-bottom: 1px solid var(--am-sep); }
 .am-reset-detail[data-side='below']::before { top: -6px; bottom: auto; transform: rotate(225deg); }
 .am-reset-credit { position: relative; display: flex; align-items: center; gap: 10px; height: calc(var(--am-fs-support) + 18px); font-size: var(--am-fs-support); white-space: nowrap; }
-.am-reset-credit:not(:last-child)::before { content: ''; position: absolute; top: 50%; bottom: -50%; left: 8px; width: 1.5px; background: var(--am-track); }
+.am-reset-kind { display: block; font-size: 11px; font-weight: 500; }
+.am-reset-credit:has(+ .am-reset-credit)::before { content: ''; position: absolute; top: 50%; bottom: -50%; left: 8px; width: 1.5px; background: var(--am-track); }
 .am-reset-number { position: relative; border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; flex: none; background: var(--am-normal); color: #fff; font-size: 11px; font-weight: 500; }
 .am-reset-number.is-warning { background: var(--am-warning); color: #000; }
 .am-reset-countdown { margin-left: auto; color: var(--am-secondary); font-variant-numeric: tabular-nums; }

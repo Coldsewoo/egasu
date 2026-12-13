@@ -9,13 +9,14 @@ interface Props { r: Row; provider: string; accountID: string; uid: string; inac
 const { r, provider, accountID, inactive = false } = Astro.props;
 const metric = metricID(provider, r.label)!;
 const shared = isSharedMetric(metric);
-const resetDetail = metric === 'codex.rateLimitResets' || metric === 'antigravity.bankedResets';
+const resetCredits = metric === 'claude.rateLimitResets' || metric === 'codex.rateLimitResets';
+const resetDetail = resetCredits || metric === 'antigravity.bankedResets';
 const noData = (r.kind === 'text' && r.values.includes('No data')) || (r.kind === 'bounded' && r.noData);
 ---
 <div class="am-metric-wrap" data-row={metric} data-account-id={accountID} data-provider={provider} data-shared={String(shared)} data-no-data={String(Boolean(noData))} hidden={noData || (inactive && shared)}>
   {r.kind === 'bounded' && <Meter r={r} metric={metric} />}
   {r.kind === 'forecast' && <Forecast r={r} metric={metric} />}
-  {r.kind === 'text' && metric === 'codex.rateLimitResets' && <ResetCredits metric={metric} count={parseInt(r.values[0], 10)} />}
+  {r.kind === 'text' && resetCredits && !noData && <ResetCredits metric={metric} count={parseInt(r.values[0], 10)} />}
   {r.kind === 'text' && metric === 'antigravity.bankedResets' && <BankedResets metric={metric} count={parseInt(r.values[0], 10)} />}
   {r.kind === 'text' && !resetDetail && <div class="am-trow" data-metric={metric} tabindex="0"><b>{r.label}</b><span class="am-trow-val">{r.values[0]}{r.values.length > 1 && <span class="am-trow-detail">{` · ${r.values.slice(1).join(' · ')}`}</span>}</span></div>}
   {r.kind === 'trend' && <div class="am-trow am-trend" data-metric={metric} tabindex="0"><b>{r.label}</b><span class="am-spark" aria-label="Usage Trend">{r.bars.map((height) => <i class={`am-h${Math.round(height * 100)}`} />)}</span></div>}

@@ -161,7 +161,10 @@ JavaScript가 꺼져 있으면 같은 텍스트 표시.
   프로바이더 제목도 Tab으로 초점 이동하며 우클릭 또는 Shift+F10으로 링크 메뉴 열기.
   Accounts의 계정 전환과 같은 상태 사용.
 - 초기화권 개수에 포인터를 올리거나 클릭·키보드 조작으로 읽기 전용 만료 목록 팝오버 열기.
-  Codex Rate Limit Resets와 Antigravity Banked Resets 모두 해당.
+  Claude·Codex의 **Rate Limit Resets**와 Antigravity의 **Banked Resets**에서 제공.
+  Claude는 계정별 보유 개수와 종류별 만료 시각 표시.
+  만료일을 알 수 없으면 **Expiry unknown**과 해당 수량 표시.
+  예시 종류는 **Full**, **Fable**, **5 Hours**, **Weekly**.
   Antigravity 팝오버는 항목별 만료 시각 또는 **No expiration**과 사용 불가 이유 표시.
   팝오버를 열어도 카드 높이 유지.
   초기화권 사용 버튼과 실제 초기화 요청은 제공하지 않음.
@@ -265,6 +268,7 @@ scripts/og.html      OG 이미지 원본
 `Sources/Egasu/`의 SwiftUI 구성·문자열을 HTML/CSS로 재현.
 화면 구성 기준은 [디자인](/site/docs/design.md) 참조.
 Updates는 업데이트 피드가 포함된 배포판 기준으로 표시.
+**Check Automatically**는 기본값 꺼짐이며 브라우저에 저장된 선택 유지.
 
 - 지표 목록은 각 프로바이더의 `widgetDescriptors` 선언 순서.
   모든 지표는 기본 표시, 고정은 사용자 선택이며 개수 제한 없음.
@@ -362,7 +366,10 @@ E2E에 복사 성공·실패 안내, 계정 이름 변경·복원, 지표 표시
 ## 다운로드 정보
 
 같은 출처 `/appcast.xml`에서 채널이 없고 `숫자.숫자.숫자` 형식인 정식 버전만 선택.
-양의 안전한 정수인 `sparkle:version`이 가장 큰 항목 우선, 동률이면 발행일 비교.
+`sparkle:version`은 빌드 번호 또는 같은 커밋의 후속 게시 순번을 붙인 `빌드 번호.순번` 형식.
+각 숫자는 JavaScript에서 정확히 표현할 수 있는 양의 안전한 정수만 허용.
+빌드 번호가 큰 항목을 우선하고 같으면 순번, 발행일 순으로 비교.
+순번이 없으면 0으로 비교.
 다운로드 URL은 원문과 정규화 결과가 모두 이 포크의 `releases/download/` 아래여야 함.
 모든 다운로드 링크를 선택한 정식 릴리스의 DMG 직접 다운로드 주소로 교체.
 선택한 버전은 마지막 다운로드 섹션의 릴리즈 버튼 이름에 표시(예: `v1.0.0 릴리즈`).
