@@ -166,6 +166,7 @@ final class ProviderStatusStore {
         let failedAt = now()
         var entry = entries[source.familyID] ?? Entry()
         entry.nextAutomaticAttemptAt = failedAt.addingTimeInterval(Self.failureRetryDelay)
+        entry.retryAfterUntil = nil
         if case ProviderStatusSourceError.httpStatus(429, let rawRetryAfter) = error,
             let rawRetryAfter,
             let retryDate = Self.retryAfterDate(rawRetryAfter, relativeTo: failedAt)
@@ -177,11 +178,17 @@ final class ProviderStatusStore {
     }
 
     private func expireStaleStatus(for family: String) {
-        guard var entry = entries[family],
-            let lastSuccessfulAt = entry.lastSuccessfulAt,
-            now().timeIntervalSince(lastSuccessfulAt) >= Self.staleGracePeriod,
-            entry.status != .unknown
-        else { return }
+        guard var entry = entries[family] else { return }
+        let currentDate = now()
+        // 시계가 뒤로 이동하면 일반 실패 대기만 보정하고 서버의 Retry-After는 유지.
+        if let retry = entry.nextAutomaticAttemptAt, retry.timeIntervalSince(currentDate) > Self.failureRetryDelay {
+            entry.nextAutomaticAttemptAt = currentDate.addingTimeInterval(Self.failureRetryDelay)
+            entries[family] = entry
+        }
+        guard let lastSuccessfulAt = entry.lastSuccessfulAt else { return }
+        let age = currentDate.timeIntervalSince(lastSuccessfulAt)
+        guard age < 0 || age >= Self.staleGracePeriod else { return }
+        entry.lastSuccessfulAt = nil
         entry.status = .unknown
         entries[family] = entry
         publish(.unknown, for: family)

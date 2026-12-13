@@ -70,7 +70,9 @@ enum LocalLimitsAPI {
             fetchedAt = EgasuISO8601.string(from: snapshot.freshnessDate)
             let expiry = snapshot.freshnessDate.addingTimeInterval(RefreshSetting.interval(for: snapshot.providerID))
             expiresAt = EgasuISO8601.string(from: expiry)
-            stale = generatedAt >= expiry || (snapshot.usageRetryAfter != nil && snapshot.quotaObservedAt == nil)
+            stale =
+                generatedAt < snapshot.freshnessDate || generatedAt >= expiry
+                || (snapshot.usageRetryAfter != nil && snapshot.quotaObservedAt == nil)
 
             var resources: [String: WireResource] = [:]
             for descriptor in descriptors {
@@ -177,7 +179,10 @@ enum LocalLimitsAPI {
             available = resource.kind == .balance ? boundedUsed : nil
             limit = boundedLimit
             remaining = max(0, boundedLimit - boundedUsed)
-            utilization = boundedLimit > 0 ? boundedUsed / boundedLimit : nil
+            if boundedLimit > 0 {
+                let ratio = boundedUsed / boundedLimit
+                utilization = ratio.isFinite ? ratio : nil
+            }
             resetsAt = reset.map(EgasuISO8601.string(from:))
             windowSeconds = periodMs.map { Double($0) / 1_000 }
             estimated = resource.estimated ? true : nil

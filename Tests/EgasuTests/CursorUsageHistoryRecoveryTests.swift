@@ -369,12 +369,10 @@ final class CursorUsageHistoryRecoveryTests: XCTestCase {
         for (identity, stamp) in [
             ("history-fixture", "history-fixture"), ("current", "old"), (nil, "old"), ("current", nil),
         ] as [(String?, String?)] {
-            let fixture = try makeFixture()
+            let fixture = try makeFixture(clock: CursorHistoryClock(Date()))
             defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
             _ = await fixture.store.refresh(providerID: "cursor", force: true)
-            var cached = try XCTUnwrap(fixture.store.localSnapshots["cursor"])
-            cached.refreshedAt = Date()
-            cached.quotaObservedAt = Date()
+            let cached = try XCTUnwrap(fixture.store.localSnapshots["cursor"])
             fixture.cache.store(cached, producedByIdentityKey: stamp)
             fixture.sqlite.setToken(try token(identity: identity))
             await fixture.http.failQuota()

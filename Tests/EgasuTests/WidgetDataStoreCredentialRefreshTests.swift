@@ -83,11 +83,12 @@ final class WidgetDataStoreCredentialRefreshTests: XCTestCase {
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let http = CredentialRefreshHTTP(blockedKeys: blockedKeys, failedKeys: failedKeys)
         let environment = environmentKey.map { ["OPENROUTER_API_KEY": $0] } ?? [:]
+        let clock = TestClock()
         let runtime = OpenRouterProvider(
             authStore: OpenRouterAuthStore(files: FakeFiles(), environment: FakeEnvironment(environment)),
-            usageClient: OpenRouterUsageClient(http: http)
+            usageClient: OpenRouterUsageClient(http: http),
+            now: { [date = clock.date] in date }
         )
-        let clock = TestClock()
         let cache = ProviderSnapshotCache(
             userDefaults: defaults,
             storageKey: "snapshots",
@@ -97,7 +98,8 @@ final class WidgetDataStoreCredentialRefreshTests: XCTestCase {
         let lastGood = ProviderSnapshot(
             providerID: "openrouter",
             displayName: "OpenRouter",
-            lines: [.progress(label: "Credits", used: 7, limit: 100, format: .dollars)]
+            lines: [.progress(label: "Credits", used: 7, limit: 100, format: .dollars)],
+            refreshedAt: clock.date
         )
         cache.store(lastGood)
         let enabled = Enablement()

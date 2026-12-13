@@ -116,13 +116,14 @@ Claude의 `rateLimitResets`와 Antigravity의 `bankedResets`에서 `available`�
 진행률 리소스에는 `limit`과 `remaining` 포함.
 `limit`이 양수이면 `utilization`에 사용량을 한도로 나눈 값 반환.
 사용량이 한도를 넘으면 `utilization`은 1 초과 가능.
-`limit`이 0이면 `utilization` 생략.
+`limit`이 0이거나 나눗셈 결과가 유한한 숫자 범위를 벗어나면 `utilization`만 생략.
 초기화·기간·만료 목록·`estimated` 필드는 프로바이더가 해당 개념을 제공할 때만 포함.
 현재 값이 없는 프로바이더나 리소스는 0으로 만들어 내지 않고 생략.
 한도 조회에 실패하고 한도·잔액이 없는 프로바이더는 로컬 지출 이력이 있어도 `limits`의 `providers`에서 생략.
 마지막 정상 한도 조회 시각이 저장돼 있으면 `fetchedAt`에 해당 시각 사용.
 해당 시각이 없으면 로컬 스냅샷 생성 시각 사용.
-`expiresAt`은 `fetchedAt`에 일반 사용량 5분·Claude 15분을 더한 값이며, `stale`은 해당 시점의 경과 여부를 표시.
+`expiresAt`은 `fetchedAt`에 일반 사용량 5분·Claude 15분을 더한 값.
+응답 생성 시각이 `fetchedAt`보다 이르거나 `expiresAt` 이상이면 `stale`을 `true`로 표시.
 Claude의 429 대기 중에도 캐시 유효 기간을 늘리지 않으며, 마지막 정상 한도 값이 없으면 `stale`로 표시.
 현재 계정에 맞는 마지막 정상 한도 값이 있으면 새로 고침 실패 후에도 재사용하며, 오류는 `errors`에 `{"providerId":"…","message":"…"}` 형태로 포함.
 계정 변경·신원 미확인에 따른 예외는 [캐싱 동작](/docs/local-http-api.md#캐싱-동작) 참조.
