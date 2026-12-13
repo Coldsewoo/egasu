@@ -369,8 +369,10 @@ Auto·Composer 1/1.5/2·Bugbot의 기존 값도 보존하며, 현행 공식 단�
   신규 Fast 배율은 `fast_multipliers_exact`에 등록하고, 구버전의 넓은 이름 매칭을 사용하는 `fast_multipliers`는 유지.
   장문·공급 경로별 처리가 필요한 값과 새 단가는 `pricing_v2`·`alias_rules_v2`에 등록.
   기존 `pricing`·`alias_rules`는 구버전 앱이 계속 읽으므로 호환성을 확인하지 않고 변경하지 않음.
-  게시 시 `pricing`·`pricing_v2`의 기본 입력·출력 단가는 유한한 비음수 필수이며 불리언은 거부.
+  앱과 게시 작업 모두 `pricing`·`pricing_v2`의 기본 입력·출력 단가에 0 이상의 유한한 숫자만 허용.
   기본 캐시 쓰기·읽기 단가는 누락·`null`을 허용하되, 값이 있으면 같은 조건으로 검증.
+  `fast_multipliers`·`fast_multipliers_exact`는 생략하거나 `null` 또는 모델별 배율 객체로 지정.
+  배율은 0보다 큰 유한한 숫자만 허용.
   장문 요율은 선택적 `long_context` 객체의 `threshold_tokens`와 입력·출력·캐시 쓰기·읽기 네 단가로 등록.
   경계는 양의 정수, 단가는 유한한 비음수 필수이며 잘못된 장문 객체는 로딩·게시 단계에서 거부.
   명시한 장문 임계값은 Codex 계산에서도 우선 적용하며 `200000`도 생략과 구분.
