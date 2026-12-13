@@ -54,6 +54,10 @@ final class LocalLimitsAPITests: XCTestCase {
         XCTAssertEqual(fresh["fetchedAt"] as? String, EgasuISO8601.string(from: fetchedAt))
         XCTAssertEqual(fresh["expiresAt"] as? String, EgasuISO8601.string(from: fetchedAt.addingTimeInterval(900)))
         XCTAssertEqual(fresh["stale"] as? Bool, false)
+        state.generatedAt = fetchedAt.addingTimeInterval(-1)
+        XCTAssertEqual(try encoded()["stale"] as? Bool, true)
+        state.generatedAt = fetchedAt
+        XCTAssertEqual(try encoded()["stale"] as? Bool, false)
         state.generatedAt = fetchedAt.addingTimeInterval(900)
         XCTAssertEqual(try encoded()["stale"] as? Bool, true)
         state.snapshots["claude@work"]?.quotaObservedAt = nil
@@ -74,6 +78,18 @@ final class LocalLimitsAPITests: XCTestCase {
         XCTAssertEqual(resources["individualCredits"]?["used"] as? Double, 898.386)
         XCTAssertEqual(resources["individualCredits"]?["unit"] as? String, "credits")
         XCTAssertNil(resources["credits"])
+    }
+
+    @MainActor
+    func testOverflowingUtilizationOmitsOnlyTheRatio() throws {
+        let line = MetricLine.progress(label: "Credits", used: 1e308, limit: 0.1, format: .dollars)
+        let resources = try exportedResources(OpenRouterProvider(), line: line)
+        let credits = try XCTUnwrap(resources["credits"])
+
+        XCTAssertEqual(credits["used"] as? Double, 1e308)
+        XCTAssertEqual(credits["limit"] as? Double, 0.1)
+        XCTAssertEqual(credits["remaining"] as? Double, 0)
+        XCTAssertNil(credits["utilization"])
     }
 
     func testLimitsEnvelopeCarriesRawScalarsAndFreshnessWithoutUIPresentation() throws {

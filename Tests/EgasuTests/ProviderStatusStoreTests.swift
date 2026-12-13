@@ -72,6 +72,38 @@ final class ProviderStatusStoreTests: XCTestCase {
         XCTAssertEqual(store.status(for: "claude"), .operational)
     }
 
+    func testClockRollbackExpiresFutureStatusAndBoundsOrdinaryFailureDelay() async {
+        let clock = ProviderStatusTestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let http = ProviderStatusHTTPStub(responses: [
+            .success(Self.claudeResponse(status: "partial_outage")),
+            .success(HTTPResponse(statusCode: 429, headers: ["retry-after": "600"], body: Data())),
+            .failure(ProviderStatusHTTPStub.StubError.transport),
+            .success(Self.claudeResponse(status: "operational")),
+        ])
+        let store = ProviderStatusStore(http: http, now: { clock.value })
+
+        await store.refresh(providerIDs: ["claude"])
+        await store.refresh(providerIDs: ["claude"])
+        let initialAttempts = await http.requestCount()
+        XCTAssertEqual(initialAttempts, 1)
+        XCTAssertNotNil(store.status(for: "claude").issue)
+        clock.value.addTimeInterval(-3600)
+        await store.refresh(providerIDs: ["claude"])
+        XCTAssertEqual(store.status(for: "claude"), .unknown)
+        let attempts = await http.requestCount()
+        XCTAssertEqual(attempts, 2)
+
+        clock.value.addTimeInterval(601)
+        await store.refresh(providerIDs: ["claude"])
+        clock.value.addTimeInterval(-3600)
+        await store.refresh(providerIDs: ["claude"])
+        let blocked = await http.requestCount()
+        XCTAssertEqual(blocked, 3)
+        clock.value.addTimeInterval(ProviderStatusStore.failureRetryDelay)
+        await store.refresh(providerIDs: ["claude"])
+        XCTAssertEqual(store.status(for: "claude"), .operational)
+    }
+
     func testCancellationDoesNotCreateFailureBackoff() async {
         let http = ProviderStatusHTTPStub(responses: [
             .failure(CancellationError()),
@@ -109,6 +141,9 @@ final class ProviderStatusStoreTests: XCTestCase {
         let store = ProviderStatusStore(http: http, now: { clock.value })
 
         await store.refresh(providerIDs: ["claude"])
+        clock.value.addTimeInterval(-3600)
+        await store.refresh(providerIDs: ["claude"], force: true)
+        clock.value.addTimeInterval(3600)
         clock.value.addTimeInterval(60)
         store.providerEnabled("claude")
         await store.refresh(providerIDs: ["claude"], force: true)

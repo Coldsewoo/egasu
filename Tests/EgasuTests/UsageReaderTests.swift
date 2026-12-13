@@ -559,6 +559,21 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertEqual(provider.refreshCount, 1)
     }
 
+    func testClockRollbackRefreshesFutureSnapshotAndReusesTheReplacement() async throws {
+        let defaults = defaults()
+        let provider = StubProvider()
+        provider.refreshedAt = Date().addingTimeInterval(3600)
+        ProviderSnapshotCache(userDefaults: defaults).store(await provider.refresh())
+        provider.refreshCount = 0
+        provider.refreshedAt = Date()
+
+        let reader = UsageReader(userDefaults: defaults, providers: [provider])
+        _ = try await reader.read(providerID: "stub")
+        XCTAssertEqual(provider.refreshCount, 1)
+        _ = try await reader.read(providerID: "stub")
+        XCTAssertEqual(provider.refreshCount, 1)
+    }
+
     func testForcedProviderReadRefreshesOnlyRequestedProvider() async throws {
         let defaults = defaults()
         let requested = StubProvider(id: "requested")
