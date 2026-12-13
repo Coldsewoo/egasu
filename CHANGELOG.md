@@ -2,6 +2,52 @@
 
 This changelog starts with v0.8.0, the first release of this fork.
 
+## v1.1.1
+
+### New Features
+
+- Claude가 제공하는 초기화권의 종류·수량·만료 시각을 읽기 전용으로 표시.
+  초기화권 사용은 Claude에서 진행.
+  로그아웃 또는 계정 변경이 확인되면 해당 카드의 이전 알림 예약 해제.
+  [#351](https://github.com/kimchanhyung98/egasu/pull/351) by @kimchanhyung98
+- Claude와 Antigravity의 초기화권 만료 알림 추가.
+  **설정 → 알림**에서 각 프로바이더의 알림을 켜면 만료 시각 24시간 전과 12시간 전 중 아직 지나지 않은 시각에 알림 예약.
+  같은 시각에 만료되는 초기화권은 하나의 알림으로 묶어 안내.
+  Claude는 계정·조직별로 예약하고 Antigravity는 현재 카드만 대상.
+  웹사이트 앱 미리보기에서도 세 프로바이더의 만료 알림을 개별 설정 가능.
+  [#353](https://github.com/kimchanhyung98/egasu/pull/353) by @kimchanhyung98
+- 사이트의 앱 미리보기에 Antigravity 초기화 예측과 보관 초기화권 추가.
+  미리보기의 앱 버전은 업데이트 피드에서 확인.
+  [#346](https://github.com/kimchanhyung98/egasu/pull/346) by @kimchanhyung98 · [#347](https://github.com/kimchanhyung98/egasu/pull/347) by @kimchanhyung98
+
+### Bug Fixes
+
+- Antigravity 초기화권 사용 직전에 로그인·조회 출처·수량을 다시 확인하고, 사용이 확인되면 남은 수량을 화면에 반영.
+  응답을 확인하지 못하면 같은 앱 실행 중에는 원래 출처와 요청 ID로만 재시도.
+  [#349](https://github.com/kimchanhyung98/egasu/pull/349) by @kimchanhyung98
+- Codex 초기화권의 유효 목록이 서버 보유 수량보다 길면 사용 보류.
+  상태 형식이 잘못됐거나 선택한 ID가 비어 있거나 중복되면 요청 중단.
+  새 요청을 보내기 직전에 만료 여부를 다시 확인.
+  응답을 받지 못해 같은 팝오버에서 같은 만료 시각으로 재시도하면 기존 초기화권과 요청 ID 사용.
+  [#352](https://github.com/kimchanhyung98/egasu/pull/352) by @kimchanhyung98
+- Claude·Codex·Antigravity 초기화권이 만료되면 다음 조회 전에도 대시보드·메뉴 막대·CLI·로컬 API의 보유 수량에서 제외.
+  [#352](https://github.com/kimchanhyung98/egasu/pull/352) by @kimchanhyung98
+- Codex 계정 전환 시 파일 기반 인증 사용.
+  [#348](https://github.com/kimchanhyung98/egasu/pull/348) by @kimchanhyung98
+- GPT-6.3 Astra와 Healthcare의 장문 요청 비용, Astra의 Fast 비용과 GLM-5.4의 캐시 읽기 비용 추정 수정.
+  [#350](https://github.com/kimchanhyung98/egasu/pull/350) by @kimchanhyung98
+
+### Chores
+
+- 기존 모델을 유지하고 번들 가격표에 LiteLLM 모델 114개와 models.dev 모델 111개 추가.
+  [#350](https://github.com/kimchanhyung98/egasu/pull/350) by @kimchanhyung98
+- 사이트 배포 시 별도 체크포인트 브랜치를 사용하지 않도록 Pages 게시 절차 변경.
+  [656674c](https://github.com/kimchanhyung98/egasu/commit/656674c4161dcde9231a88e12fa2821e8c9e5d30) by @kimchanhyung98
+
+### Changelog
+
+**Full Changelog**: [v1.1.0...v1.1.1](https://github.com/kimchanhyung98/egasu/compare/5caa42b9ce6798fe88538a7cb72247f61e4569c9...1270340f557bb8d85337a6e4258db3163a10dcd7)
+
 ## v1.1.0
 
 v1.0.0 이후의 Antigravity 기능 추가, 버그 수정, 성능 개선, 사이트 개편 포함.
