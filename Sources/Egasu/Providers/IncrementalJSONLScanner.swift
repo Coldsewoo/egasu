@@ -374,17 +374,24 @@ actor IncrementalJSONLScanner<Item: Codable & Sendable> {
                     removals: removalSnapshot
                 )
             )
-            guard writeGenerations[identity] == generation else { return }
-            dirtyUpsertPaths[identity, default: []].subtract(result.acceptedUpsertPaths)
+            // 쓰기는 직렬 실행. 저장 중 새 조회가 시작돼도 실제 저장한 버전으로 삭제 기준 갱신.
             for path in removalSnapshot.keys {
                 dirtyRemovals[identity]?[path] = nil
                 persistedMetadata[identity]?[path] = nil
             }
-            // 삭제 기준은 직접 읽거나 저장한 버전만 사용. 병합된 다른 스캐너의 변경은 제외.
             for path in result.acceptedUpsertPaths {
-                persistedMetadata[identity, default: [:]][path] = result.manifest.files[path]
+                let written = result.manifest.files[path]
+                persistedMetadata[identity, default: [:]][path] = written
+                if caches[identity]?[path] == nil {
+                    dirtyRemovals[identity, default: [:]][path] = written
+                }
             }
+            guard writeGenerations[identity] == generation else { return }
+            dirtyUpsertPaths[identity, default: []].subtract(result.acceptedUpsertPaths)
             invalidPersistenceIdentities.remove(identity)
+            if !dirtyRemovals[identity, default: [:]].isEmpty {
+                scheduleWrite(identity: identity)
+            }
             AppLog.debug(
                 .cache,
                 "persisted \(result.acceptedUpsertPaths.count) changed / \(result.manifest.files.count) retained \(persistence.namespace) log files"
