@@ -288,7 +288,7 @@ Tokscale 로그아웃·연결 해제·원격 데이터 삭제 UI는 제공하지
 
 ## 익명 분석 동작 방식
 
-- PostHog SDK 4.1.1을 사용하며 분석 이벤트는 `us.i.posthog.com/i/v1/analytics/events`로 전송.
+- PostHog SDK로 분석 이벤트를 `us.i.posthog.com/i/v1/analytics/events`에 전송.
   공유를 끄면 SDK의 현재·구형 큐를 함께 폐기하며, 다시 켜도 폐기한 이벤트는 재전송하지 않음.
 - 임의 설치 식별자를 사용하며 분석 서비스의 사용자 식별 함수를 호출하거나 person profile을 생성하지 않음.
   서비스에는 송신 IP 주소 등의 일반적인 네트워크 메타데이터가 전달되며, 이벤트의 위치 정보 보강은 비활성화.

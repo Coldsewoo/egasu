@@ -1,6 +1,6 @@
 import Foundation
 
-/// 고정된 SDK 4.1.1과 이전 버전의 큐 파일만 관리 — 인증·다른 앱 데이터 삭제 금지.
+/// 현재 SDK와 이전 버전의 큐 파일만 관리 — 인증·다른 앱 데이터 삭제 금지.
 struct TelemetrySDKStorage {
     let root: URL
     let project: URL
