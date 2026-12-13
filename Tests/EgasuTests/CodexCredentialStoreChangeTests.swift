@@ -133,7 +133,60 @@ final class CodexCredentialStoreChangeTests: XCTestCase {
         XCTAssertEqual(fixture.store.preferredProfileID(family: "codex"), fixture.profile.id)
     }
 
+    func testOrdinarySwitchRestoresLoginAndSelectionIfPreferencesCannotBeSaved() async throws {
+        var firstSave = true
+        let fixture = try Fixture(synchronizeDefaults: {
+            defer { firstSave = false }
+            return !firstSave
+        })
+        defer { fixture.cleanUp() }
+        let target = try fixture.store.add(family: "codex", label: "B", identityKey: "workspace-b")
+        try fixture.switcher.saveSnapshot(fixture.credential("token-b", account: "workspace-b"), for: target)
+        try fixture.switcher.applySharedAuthentication(fixture.previous, family: "codex")
+        let config = fixture.root.appendingPathComponent(".codex/config.toml")
+        let original = Data("cli_auth_credentials_store = 'auto'".utf8)
+        try original.write(to: config)
+
+        do {
+            try await AccountSelectionSwitcher(switcher: fixture.switcher)
+                .switchAuthentication(to: target, in: fixture.store)
+            XCTFail("The preferred account could not be saved")
+        } catch AccountCredentialSwitcher.Error.selectionSaveFailed {}
+
+        XCTAssertEqual(try fixture.switcher.readSharedAuthentication(family: "codex"), fixture.previous)
+        XCTAssertEqual(try Data(contentsOf: config), original)
+        XCTAssertEqual(fixture.store.preferredProfileID(family: "codex"), fixture.profile.id)
+        XCTAssertEqual(fixture.reloadedStore().preferredProfileID(family: "codex"), fixture.profile.id)
+    }
+
+    func testFailedSwitchRestoresMissingAndAPIKeyFilesWithOrWithoutAStoreChange() async throws {
+        for original in [nil, #"{ "OPENAI_API_KEY": "fixture" }"# as String?] {
+            for store in ["file", "keyring"] {
+                try await checkFailedSwitch(previous: original, store: store, later: nil)
+            }
+        }
+    }
+
     func testFailedSwitchKeepsFileStorageForANewerLoginWithoutAPreviousLogin() async throws {
+        for later in [
+            #"{"tokens":{"access_token":"token-c","account_id":"workspace-c"}}"#,
+            #"{"OPENAI_API_KEY":"later"}"#,
+        ] {
+            try await checkFailedSwitch(previous: nil, store: "keyring", later: later)
+        }
+    }
+
+    func testFailedSwitchKeepsFileStorageWhenTheCLIReplacesALink() async throws {
+        try await checkFailedSwitch(
+            previous: #"{"OPENAI_API_KEY":"old"}"#,
+            store: "keyring",
+            later: #"{"OPENAI_API_KEY":"new"}"#,
+            linked: true
+        )
+    }
+
+    private func checkFailedSwitch(previous: String?, store: String, later: String?, linked: Bool = false) async throws
+    {
         let keychain = ReplacementWriteKeychain()
         let fixture = try Fixture(keychain: keychain)
         defer { fixture.cleanUp() }
@@ -146,11 +199,16 @@ final class CodexCredentialStoreChangeTests: XCTestCase {
             at: config.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try Data("cli_auth_credentials_store = 'keyring'".utf8).write(to: config)
-        let later = fixture.credential("token-c", account: "workspace-c")
+        try Data("cli_auth_credentials_store = '\(store)'".utf8).write(to: config)
         let auth = fixture.root.appendingPathComponent(".codex/auth.json")
+        let original = linked ? fixture.root.appendingPathComponent("linked.json") : auth
+        try previous?.write(to: original, atomically: true, encoding: .utf8)
+        if linked { try FileManager.default.createSymbolicLink(at: auth, withDestinationURL: original) }
+        let applied = credentials.credential
         keychain.onNextWrite = {
-            try later.credential.write(to: auth, atomically: true, encoding: .utf8)
+            XCTAssertEqual(try String(contentsOf: auth, encoding: .utf8), applied)
+            if linked { try FileManager.default.removeItem(at: auth) }
+            try later?.write(to: auth, atomically: true, encoding: .utf8)
             throw KeychainError.writeFailed("Fixture write failure")
         }
         do {
@@ -158,8 +216,51 @@ final class CodexCredentialStoreChangeTests: XCTestCase {
                 .switchAuthentication(to: target, in: fixture.store)
             XCTFail("The target snapshot could not be saved")
         } catch is KeychainError {}
+        XCTAssertEqual(try LocalTextFileAccessor().readTextIfPresent(auth.path), later ?? previous)
+        if linked { XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), previous) }
+        XCTAssertEqual(fixture.store.preferredProfileID(family: "codex"), fixture.profile.id)
+        let expectedStore = later == nil ? store : "file"
+        XCTAssertEqual(
+            try String(contentsOf: config, encoding: .utf8),
+            "cli_auth_credentials_store = '\(expectedStore)'"
+        )
+    }
+
+    func testSharedLoginChangedWhileSavingDepartureIsNotReplaced() async throws {
+        let keychain = ReplacementWriteKeychain()
+        let fixture = try Fixture(keychain: keychain)
+        defer { fixture.cleanUp() }
+        let target = try fixture.store.add(family: "codex", label: "B", identityKey: "workspace-b")
+        try fixture.switcher.saveSnapshot(fixture.credential("token-b", account: "workspace-b"), for: target)
+        try fixture.switcher.applySharedAuthentication(fixture.previous, family: "codex")
+        let auth = fixture.root.appendingPathComponent(".codex/auth.json")
+        let later = fixture.credential("token-c", account: "workspace-c")
+        keychain.onNextWrite = {
+            try later.credential.write(to: auth, atomically: true, encoding: .utf8)
+        }
+        do {
+            try await AccountSelectionSwitcher(switcher: fixture.switcher)
+                .switchAuthentication(to: target, in: fixture.store)
+            XCTFail("The CLI changed its login while the departing account was being saved")
+        } catch CodexAuthError.credentialsChanged {}
         XCTAssertEqual(try fixture.switcher.readSharedAuthentication(family: "codex"), later)
-        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), "cli_auth_credentials_store = 'file'")
+        XCTAssertEqual(fixture.store.preferredProfileID(family: "codex"), fixture.profile.id)
+    }
+
+    func testLoginSavedAfterConfigurationChangeIsNotReplacedOrRemoved() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let auth = fixture.root.appendingPathComponent("auth.json")
+        let login = fixture.credential("new", account: "workspace-b").credential
+        for previous in [nil, fixture.previous.credential] {
+            try login.write(to: auth, atomically: true, encoding: .utf8)
+
+            XCTAssertThrowsError(try CodexSwitchChange.apply(to: auth, replacing: previous, with: login)) {
+                guard case CodexAuthError.credentialsChanged = $0 else { return XCTFail("Unexpected error: \($0)") }
+            }
+
+            XCTAssertEqual(try String(contentsOf: auth, encoding: .utf8), login)
+        }
     }
 
     func testVerifiedReplacementSurvivesCleanupFailure() throws {

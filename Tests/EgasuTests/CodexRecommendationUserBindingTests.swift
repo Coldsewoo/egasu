@@ -4,6 +4,30 @@ import XCTest
 
 @MainActor
 final class CodexRecommendationUserBindingTests: XCTestCase {
+    func testManualSwitchDoesNotSaveAnotherMemberOfTheSameWorkspace() async throws {
+        let fixture = try AccountSwitchRecoveryFixture(test: self)
+        let current = try fixture.store.add(family: "codex", label: "A", identityKey: "workspace-w", id: "codex-a")
+        let target = try fixture.store.add(family: "codex", label: "C", identityKey: "workspace-c", id: "codex-c")
+        let saved = entry("user-a", workspace: current.identityKey)
+        let external = entry("user-b", workspace: current.identityKey)
+        let selected = entry("user-c", workspace: target.identityKey)
+        try fixture.switcher.saveSnapshot(saved, for: current)
+        try fixture.switcher.writeWorkspaceAuthentication(saved, for: current)
+        try fixture.switcher.saveSnapshot(selected, for: target)
+        try fixture.switcher.applySharedAuthentication(external, family: "codex")
+
+        try await AccountSelectionSwitcher(switcher: fixture.switcher).switchAuthentication(
+            to: target,
+            in: fixture.store
+        )
+
+        let home = try fixture.workspace.directory(family: "codex", profileID: current.id).path
+        XCTAssertEqual(try fixture.switcher.loadSnapshot(for: current), saved)
+        XCTAssertEqual(try fixture.switcher.readAuthentication(family: "codex", home: home), saved)
+        XCTAssertEqual(try fixture.switcher.readSharedAuthentication(family: "codex"), selected)
+        XCTAssertEqual(fixture.store.preferredProfileID(family: "codex"), target.id)
+    }
+
     func testChangedMemberAfterRecommendationPreservesSharedLoginAndSavedProfiles() async throws {
         try await checkSwitch(.changedAfterObservation)
     }
