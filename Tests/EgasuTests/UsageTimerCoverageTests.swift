@@ -79,6 +79,64 @@ final class UsageTimerCoverageTests: XCTestCase {
         XCTAssertEqual(fixture.sends, 2)
     }
 
+    func testMissingResetRestoresSendLimitWarningUntilFirstFutureReset() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let session = fixture.observation()
+        let firstAttempt = try fixture.exhaustBudget(for: session)
+
+        let coordinator = fixture.coordinator()
+        fixture.receive(coordinator)
+        let warning = try XCTUnwrap(fixture.reports.first ?? nil)
+        XCTAssertTrue(warning.contains("usage window"))
+        fixture.receive(coordinator)
+        XCTAssertEqual(fixture.reports, [warning])
+
+        let restarted = fixture.coordinator()
+        fixture.receive(restarted)
+        XCTAssertEqual(fixture.reports, [warning, warning])
+        fixture.now.addTimeInterval(1)
+        var active = fixture.observation()
+        active.rawResetAt = fixture.now.addingTimeInterval(18_000)
+        restarted.receive(providerID: "claude", bindingID: fixture.binding, observation: active)
+        XCTAssertEqual(fixture.reports, [warning, warning, nil])
+        XCTAssertFalse(coordinator.hasPendingWork)
+        XCTAssertFalse(restarted.hasPendingWork)
+        XCTAssertEqual(
+            try fixture.store.sendLimitResetsAt(
+                accountKey: session.storageKey,
+                now: fixture.now,
+                budgetWindow: session.budgetWindow
+            ),
+            firstAttempt.addingTimeInterval(session.budgetWindow)
+        )
+    }
+
+    func testRepeatedExpiredResetRestoresAndClearsSendLimitWarningWithoutScheduling() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        var expired = fixture.observation()
+        expired.rawResetAt = fixture.now.addingTimeInterval(-900)
+        _ = try fixture.exhaustBudget(for: expired)
+        let coordinator = fixture.coordinator()
+        coordinator.receive(providerID: "claude", bindingID: fixture.binding, observation: expired)
+        let warning = try XCTUnwrap(fixture.reports.first ?? nil)
+        XCTAssertTrue(warning.contains("usage window"))
+
+        let restarted = fixture.coordinator()
+        fixture.now.addTimeInterval(UsageTimerObservation.verificationInterval)
+        expired.observedAt = fixture.now
+        restarted.receive(providerID: "claude", bindingID: fixture.binding, observation: expired)
+        XCTAssertEqual(fixture.reports, [warning, warning])
+        XCTAssertFalse(restarted.hasPendingWork)
+
+        fixture.now.addTimeInterval(expired.budgetWindow)
+        expired.observedAt = fixture.now
+        restarted.receive(providerID: "claude", bindingID: fixture.binding, observation: expired)
+        XCTAssertEqual(fixture.reports, [warning, warning, nil])
+        XCTAssertFalse(restarted.hasPendingWork)
+    }
+
     func testActiveSessionAndUnknownQuotaNeverSend() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -234,6 +292,20 @@ final class UsageTimerCoverageTests: XCTestCase {
 
         init() throws { store = UsageTimerAttemptStore(fileURL: directory.appendingPathComponent("state.json")) }
         func remove() { try? FileManager.default.removeItem(at: directory) }
+        func exhaustBudget(for session: UsageTimerObservation) throws -> Date {
+            let first = now.addingTimeInterval(-700)
+            for time in [first, now.addingTimeInterval(-350)] {
+                XCTAssertNotNil(
+                    try store.begin(
+                        accountKey: session.storageKey,
+                        resetBefore: session.rawResetAt,
+                        now: time,
+                        budgetWindow: session.budgetWindow
+                    )
+                )
+            }
+            return first
+        }
         func observation() -> UsageTimerObservation {
             .init(
                 accountKey: "account",

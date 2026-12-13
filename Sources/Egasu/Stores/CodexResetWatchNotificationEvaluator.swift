@@ -61,7 +61,10 @@ final class CodexResetWatchNotificationEvaluator {
         if isEnabled(), !result.refreshFailed, !result.refreshCancelled,
             let watch = result.watch, watch.eventID == nil
         {
-            AppLog.warn(.notifications, "Skipping \(feed.rawValue) Reset Watch notification: event identity unavailable")
+            AppLog.warn(
+                .notifications,
+                "Skipping \(feed.rawValue) Reset Watch notification: event identity unavailable"
+            )
         }
         needsEvaluation = true
         if let deliveryTask { return deliveryTask }
