@@ -9,6 +9,26 @@ final class PricingSupplementWorkflowTests: XCTestCase {
         XCTAssertTrue(result.output.contains("Supplement OK:"), result.output)
     }
 
+    func testFastMultiplierTablesAcceptOnlyObjectsOrNullWhenPresent() throws {
+        for field in ["fast_multipliers", "fast_multipliers_exact"] {
+            func fixture(_ value: String) -> String {
+                """
+                {"updated_at":"2026-10-28T00:00:00Z","pricing":{},"alias_rules":[],"\(field)":\(value)}
+                """
+            }
+            for value in ["[]", "false", "0", "\"\"", "[1]"] {
+                let result = try validate(fixture(value))
+                let context = "\(field)=\(value): \(result.output)"
+                XCTAssertEqual(result.status, 1, context)
+                XCTAssertTrue(result.output.contains("\(field) must be an object"), context)
+            }
+            for value in ["null", "{}", "{\"test-model\":1.25}"] {
+                let result = try validate(fixture(value))
+                XCTAssertEqual(result.status, 0, "\(field)=\(value): \(result.output)")
+            }
+        }
+    }
+
     func testBaseRatesRejectNegativeNonNumericAndNonFiniteValues() throws {
         for section in ["pricing", "pricing_v2"] {
             for field in Self.rateFields {
