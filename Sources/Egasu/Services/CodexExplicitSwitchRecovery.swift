@@ -36,32 +36,30 @@ enum CodexExplicitSwitchRecovery {
         let target = plan.profile.id == selected.id ? plan.resolvedProfile : selected
         let preferred = store.preferredProfile(family: "codex")
         let previous = plan.profile.id == preferred?.id ? nil : preferred
-        var rollback: (previous: String?, target: String)?
-        var configurationChange: CodexCredentialStoreChange?
-        do {
-            configurationChange = try switcher.switchAuthentication(
-                to: target,
-                from: previous,
-                validateTarget: { entry in
-                    rollback = (try sharedAuthenticationText(using: switcher), entry.credential)
-                }
-            )
-            try store.commitPreferredSelection(family: "codex", profileID: target.id)
-            try complete(plan, in: store, using: switcher)
-        } catch {
-            if let rollback {
-                do {
-                    try restoreSharedAuthentication(rollback, using: switcher)
-                    configurationChange?.rollback()
-                } catch {
-                    AppDiagnostics.failure(
-                        .accountRollback,
-                        error: error,
-                        providerID: "codex",
-                        localContext: "restore explicit recovery shared login"
-                    )
-                }
+        let change = try switcher.switchAuthentication(
+            to: target,
+            from: previous,
+            validateTarget: { entry in
+                if target.id == plan.profile.id, entry != plan.snapshot { throw CodexAuthError.credentialsChanged }
             }
+        )
+        try commitSelection(target, in: store, change: change) {
+            try complete(plan, in: store, using: switcher)
+        }
+    }
+
+    static func commitSelection(
+        _ target: AccountProfile,
+        in store: AccountProfilesStore,
+        change: CodexSwitchChange?,
+        completeRecovery: () throws -> Void = {}
+    ) throws {
+        let preferred = store.preferredProfile(family: "codex")
+        do {
+            try store.commitPreferredSelection(family: "codex", profileID: target.id)
+            try completeRecovery()
+        } catch {
+            change?.rollback()
             if let preferred, preferred.id != target.id,
                 store.preferredProfileID(family: "codex") == target.id
             {
@@ -72,7 +70,7 @@ enum CodexExplicitSwitchRecovery {
                         .accountRollback,
                         error: error,
                         providerID: "codex",
-                        localContext: "restore explicit recovery selection"
+                        localContext: "restore Codex account selection"
                     )
                 }
             }
@@ -95,38 +93,6 @@ enum CodexExplicitSwitchRecovery {
                 _ = try store.replaceIdentity(profileID: plan.profile.id, with: plan.transaction.previousIdentityKey)
             }
             try store.cancelIdentityReplacement(plan.transaction)
-        }
-    }
-
-    private nonisolated static func sharedAuthenticationText(
-        using switcher: AccountCredentialSwitcher
-    ) throws
-        -> String?
-    {
-        let path = URL(fileURLWithPath: switcher.sharedHomePath(family: "codex")).appendingPathComponent("auth.json")
-        return try LocalTextFileAccessor().readTextIfPresent(path.path)
-    }
-
-    private nonisolated static func restoreSharedAuthentication(
-        _ rollback: (previous: String?, target: String),
-        using switcher: AccountCredentialSwitcher
-    ) throws {
-        let current = try sharedAuthenticationText(using: switcher).map(AccountSwitchJournal.fingerprint)
-        if current == rollback.previous.map(AccountSwitchJournal.fingerprint) { return }
-        // 전환 이후의 외부 로그인이나 새 토큰을 이전 인증으로 덮어쓰지 않도록 확인.
-        guard current == AccountSwitchJournal.fingerprint(rollback.target) else {
-            throw CodexAuthError.credentialsChanged
-        }
-        if let previous = rollback.previous {
-            try switcher.applySharedAuthentication(
-                .init(credential: previous, claudeOAuthAccount: nil),
-                family: "codex"
-            )
-        } else {
-            let path = URL(fileURLWithPath: switcher.sharedHomePath(family: "codex")).appendingPathComponent(
-                "auth.json"
-            )
-            try FileManager.default.removeItem(at: path)
         }
     }
 }

@@ -146,6 +146,7 @@ public struct UsageReader {
         guard let snapshot = loaded.state.snapshots[id] else { return unknown("no_snapshot") }
         // 조회 대기 중에는 신선한 실측값과 현재 계정을 새로 확인할 수 없음.
         if let retryAfter = snapshot.usageRetryAfter, retryAfter > now { return unknown("rate_limited") }
+        if id == "codex", !loaded.didRefreshPreflight { return unknown("no_current_measurement") }
         guard verified else { return unknown("identity_unverified") }
         guard
             let observation = SoftLimitObservation.project(
@@ -301,10 +302,10 @@ public struct UsageReader {
             identityKeys[runtime.provider.id] = await runtime.currentIdentityKey(allowKeychainInteraction: true)
         }
         let preflightCardID = preflight?.cardID
-        // 계정 귀속 또는 유효한 실측 한도가 없는 표시용 캐시는 사전 검사에서 재조회.
+        // Codex 저장 캐시는 같은 워크스페이스의 사용자를 구분하지 못하므로 사전 검사에서 재조회.
         let trustsPersistedFreshness =
             preflightCardID.map { id in
-                identityKeys[id] != nil && (id != "claude" || !context.claudeCacheMayUseDesktopLogin)
+                id != "codex" && identityKeys[id] != nil && (id != "claude" || !context.claudeCacheMayUseDesktopLogin)
             } ?? true
         // 사전 검사에서 계정 확인 전 조회된 결과와 무효화는 현재 검사 메모리에만 유지.
         var cache = ProviderSnapshotCache(
