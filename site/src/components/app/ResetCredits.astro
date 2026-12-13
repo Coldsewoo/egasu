@@ -1,25 +1,31 @@
 ---
 interface Props { metric: string; count: number; hidden?: boolean }
 const { metric, count, hidden = false } = Astro.props;
-const expiries = [
-  { time: 'Oct 31 at 10:00', countdown: '4d 19h', severity: 'warning' },
-  { time: 'Nov 7 at 10:00', countdown: '11d 19h', severity: 'normal' },
-].slice(0, count);
+const expiries = (metric === 'claude.rateLimitResets' ? [
+  { label: 'Full', time: 'Oct 28 at 18:00', countdown: '2d 4h', severity: 'warning' },
+  { label: 'Fable', time: 'Oct 29 at 10:00', countdown: '2d 20h', severity: 'warning' },
+  { label: '5 Hours', time: 'Nov 5 at 10:00', countdown: '9d 20h', severity: 'normal' },
+  { label: 'Weekly', time: undefined, countdown: undefined, severity: 'normal' },
+] : [
+  { label: undefined, time: 'Oct 31 at 10:00', countdown: '4d 20h', severity: 'warning' },
+  { label: undefined, time: 'Nov 7 at 10:00', countdown: '11d 20h', severity: 'normal' },
+]).slice(0, count);
 ---
 
 <div class="am-resets am-trow" data-metric={metric} hidden={hidden}>
   <b>Rate Limit Resets</b>
   <button type="button" class="am-trow-val am-reset-trigger" aria-haspopup="dialog" aria-expanded="false">
     <span class="am-dot is-warning" aria-hidden="true"></span>
-    <span>{count} available</span>
+    <span>{count} {metric === 'claude.rateLimitResets' ? 'held' : 'available'}</span>
   </button>
   <div class="am-reset-detail" role="dialog" aria-label="Rate Limit Resets" tabindex="-1" hidden>
-    {expiries.map(({ time, countdown, severity }, index) => (
+    {expiries.map(({ label, time, countdown, severity }, index) => <>
+      {label && <b class="am-reset-kind">{label}</b>}
       <div class="am-reset-credit">
-        <span class={`am-reset-number is-${severity}`} aria-hidden="true">{index + 1}</span>
-        <span class="am-reset-date" data-preview-time={time}>{time}</span>
-        <span class="am-reset-countdown">{countdown}</span>
+        {time && <span class={`am-reset-number is-${severity}`} aria-hidden="true">{label ? 1 : index + 1}</span>}
+        <span class="am-reset-date" data-preview-time={time}>{time ?? 'Expiry unknown'}</span>
+        <span class="am-reset-countdown">{countdown ?? '1 held'}</span>
       </div>
-    ))}
+    </>)}
   </div>
 </div>

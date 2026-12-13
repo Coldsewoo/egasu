@@ -12,7 +12,7 @@ const resets = [
   <b>Banked Resets</b>
   <button type="button" class="am-trow-val am-reset-trigger" aria-haspopup="dialog" aria-expanded="false">
     <span class="am-dot is-warning" aria-hidden="true"></span>
-    <span>{count} available</span>
+    <span>{count} held</span>
   </button>
   <div class="am-reset-detail" role="dialog" aria-label="Banked Resets" tabindex="-1" hidden>
     {resets.map(({ label, reason, expiry }) => (

@@ -208,6 +208,7 @@ function renderMenuBar(mock: HTMLElement, state: PreviewState): void {
         label.append(bar);
       } else value = quota.amount;
     } else value = item.row.kind === 'text' ? item.row.values[0] : item.row.kind === 'forecast' ? `${item.row.probability}%` : '';
+    if (item.id === 'codex.rateLimitResets') value = previewMetricLabel(state, value);
     if (state.preferences.iconStyle !== 'Bars') {
       const countdown = menuBarResetCountdown(state, item.row);
       label.setAttribute('role', 'img');
