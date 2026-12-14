@@ -1,8 +1,14 @@
 import Foundation
 
+struct CodexResetCredit: Hashable, Sendable {
+    let id: String
+    let expiry: Date
+}
+
 struct CodexMappedUsage: Equatable, Sendable {
     var plan: String?
     var lines: [MetricLine]
+    var resetCredits: [CodexResetCredit]
     var switchQuota: AccountSwitchQuota
     var incompleteQuotaWindows: Set<SoftLimitWindow>
 }
@@ -96,12 +102,13 @@ enum CodexUsageMapper {
         if let line = individualCreditLimit(body, now: now) { lines.append(line) }
 
         // On-demand reset credit은 Credits 앞에 표시 — count는 raw 전달(menu-bar tile과 동일 숫자), 각 credit의 expiry는 `expiriesAt`로 hover tooltip에 노출.
-        if let resets = readResetCredits(
+        let resets = readResetCredits(
             body: body,
             resetCredits: resetCredits,
             resetCreditsObservedAt: resetCreditsObservedAt,
             now: now
-        ) {
+        )
+        if let resets {
             lines.append(
                 .values(
                     label: "Rate Limit Resets",
@@ -119,6 +126,7 @@ enum CodexUsageMapper {
         return CodexMappedUsage(
             plan: formatCodexPlan(body["plan_type"]),
             lines: lines,
+            resetCredits: resets?.targets ?? [],
             switchQuota: switchQuota(body: body, response: response, now: now),
             incompleteQuotaWindows: incompleteWindows
         )
@@ -376,14 +384,43 @@ enum CodexUsageMapper {
         resetCredits: HTTPResponse?,
         resetCreditsObservedAt: Date? = nil,
         now: Date = Date()
-    ) -> (count: Int, expiries: [Date])? {
+    ) -> (count: Int, expiries: [Date], targets: [CodexResetCredit])? {
         let dedicated = resetCredits.flatMap(resetCreditsPayload)
         guard let source = dedicated ?? (body["rate_limit_reset_credits"] as? [String: Any]),
             let count = resetCreditCount(in: source)
         else { return nil }
         let observedAt = dedicated == nil ? now : (resetCreditsObservedAt ?? now)
-        let credits = availableResetCredits(in: source, at: observedAt)
-        return (count, credits?.compactMap(\.expiry).sorted() ?? [])
+        let credits = availableResetCredits(in: source, at: observedAt) ?? []
+        let targets = dedicated.map { automaticTargets(in: $0, available: credits) } ?? []
+        return (count, credits.compactMap(\.expiry).sorted(), targets)
+    }
+
+    /// 자동 사용은 전용 응답의 수량이 일치하고 권의 ID와 만료 시각을 모두 확인한 경우에만 허용.
+    static func automaticTargets(
+        in body: [String: Any],
+        available: [(expiry: Date?, id: String?)]
+    ) -> [CodexResetCredit] {
+        guard ProviderParse.number(body["available_count"]) == Double(available.count),
+            let rows = body["credits"] as? [[String: Any]]
+        else { return [] }
+        let ids = rows.compactMap { $0["id"] as? String }
+        guard Set(ids).count == ids.count else { return [] }
+        let supported = Set(
+            rows.compactMap { row -> String? in
+                guard row["status"] as? String == "available" else { return nil }
+                if let flag = row["is_supported_by_plan"] {
+                    guard let value = flag as? NSNumber, CFGetTypeID(value) == CFBooleanGetTypeID(), value.boolValue
+                    else { return nil }
+                }
+                return row["id"] as? String
+            }
+        )
+        return available.compactMap { credit -> CodexResetCredit? in
+            guard let expiry = credit.expiry, let id = credit.id, supported.contains(id),
+                !id.isEmpty, id == id.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return nil }
+            return CodexResetCredit(id: id, expiry: expiry)
+        }
     }
 
     static func resetCreditsPayload(_ response: HTTPResponse) -> [String: Any]? {

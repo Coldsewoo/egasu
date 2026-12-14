@@ -441,6 +441,7 @@ final class CodexProvider: ProviderRuntime {
             liveQuotaAccountKey: binding?.verifiedAccountKey,
             codexResetClaimBinding: binding
         )
+        snapshot.codexResetCredits = mapped.resetCredits
         snapshot.codexSwitchQuota = mapped.switchQuota
         snapshot.codexSwitchIdentity = DefaultAccountObserver.codexIdentity(for: authState.auth)?.identityKey
         if live == authState, let expiry = authStore.manualSignInExpiry(for: live), expiry > quota.observedAt {
