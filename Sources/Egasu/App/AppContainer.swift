@@ -40,6 +40,7 @@ final class AppContainer {
     /// Codex reset credit claim 라우터. 카드별 자체 auth store·usage client 경유 —
     /// 되돌릴 수 없는 claim이 항상 카드가 표시하는 계정의 credential을 사용하도록 보장.
     let codexResetClaim: CodexResetClaimRouter
+    let codexAutoReset: CodexAutoReset
     let antigravityBankedResetClaim: AntigravityBankedResetClaimRouter
     private let usageTimer: UsageTimerRouter
     var usageTimerSetting: UsageTimerSetting { usageTimer.usageTimerSetting }
@@ -63,6 +64,7 @@ final class AppContainer {
     /// 주기 refresh와 shared-home 재인증 reconciliation task 수명.
     private let refreshTask = AccountRefreshTaskHolder()
     private let usageTimerCheckTask = AccountRefreshTaskHolder()
+    private let codexAutoResetTask = AccountRefreshTaskHolder()
     private let workQueue: BackgroundWorkQueue
     /// 인증·usage refresh와 분리된 출처별 공개 Reset Watch 조회 주기.
     let resetWatchChannels: [ResetWatchChannel]
@@ -248,6 +250,11 @@ final class AppContainer {
             usageTimer?.isRunning(providerID: providerID) == true
                 || accountSwitch?.blocksRefresh(for: providerID, trigger: trigger) == true
         }
+        let codexAutoReset = CodexAutoReset { [enablement, weak accountSwitch] card in
+            enablement.isEnabled(card) && accountSwitch?.blocksRefresh(for: card, trigger: .resetClaim) == false
+        }
+        self.codexAutoReset = codexAutoReset
+        dataStore.codexAutoReset = codexAutoReset
         let quotaResetReminders = QuotaResetReminders()
         let creditReminders = ProviderCreditExpiryReminders(settings: notificationSettings) {
             [weak enablement] in enablement?.isEnabled($0) == true
@@ -361,6 +368,10 @@ final class AppContainer {
         dataStore.configureCodexCreditReminders(
             scheduler: ScheduledReminders(prefix: CodexCreditExpiryReminders.prefix)
         )
+        codexResetClaim.autoReset = codexAutoReset
+        self.codexAutoResetTask.task = Task { [codexResetClaim] in
+            await codexAutoReset.run(router: codexResetClaim)
+        }
         codexResetClaim.onUnavailable = { [weak dataStore] cardID, credits in
             dataStore?.codexCreditsUnavailable(cardID: cardID, credits: credits)
         }
@@ -403,6 +414,7 @@ final class AppContainer {
     func shutdownBackgroundProcesses(signIns: [Task<Void, Never>]) async {
         refreshTask.task?.cancel()
         usageTimerCheckTask.task?.cancel()
+        codexAutoResetTask.task?.cancel()
         softLimitCoordinator.stop()
         async let timer: Void = usageTimer.shutdown()
         async let tokscale: Void = tokscaleSync.shutdown()

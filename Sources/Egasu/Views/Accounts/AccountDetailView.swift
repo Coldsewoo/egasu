@@ -12,14 +12,16 @@ struct AccountDetailView: View {
 
     var body: some View {
         if let provider = container.accountManagementProvider(id: accountID) {
+            let profile = registeredProfile
             let settings = AccountMetricSettings(
                 accountID: accountID,
+                accountName: profile?.label,
                 reorderSpaceName: reorderSpaceName,
                 reorderLift: $reorderLift,
                 rowFrames: rowFrames
             )
             VStack(alignment: .leading, spacing: 0) {
-                if let profile = registeredProfile {
+                if let profile {
                     RegisteredAccountRows(
                         profile: profile,
                         problem: problemMessage,
@@ -64,8 +66,10 @@ struct AccountDetailView: View {
 }
 
 struct AccountMetricSettings: View {
+    @Environment(AppContainer.self) private var container
     @Environment(LayoutStore.self) private var layout
     let accountID: String
+    let accountName: String?
     let reorderSpaceName: String
     @Binding var reorderLift: ReorderLift?
     let rowFrames: [String: CGRect]
@@ -85,6 +89,94 @@ struct AccountMetricSettings: View {
             reorderLift: $reorderLift,
             rowFrames: rowFrames
         )
+        if ProviderAccountID.family(of: accountID) == "codex" {
+            CodexAutoResetRow(
+                card: accountID,
+                name: accountName,
+                autoReset: container.codexAutoReset
+            )
+        }
+    }
+}
+
+private struct CodexAutoResetRow: View {
+    @Environment(\.concealsAccountNames) private var concealsAccountNames
+    let card: String
+    let name: String?
+    let autoReset: CodexAutoReset
+    @State private var pendingAccount: String?
+
+    var body: some View {
+        let account = autoReset.accountKey(for: card)
+        let title = L10n.accounts("Auto-Use Expiring Resets")
+        let isOn = Binding(
+            get: { account.map { autoReset.isEnabled(for: $0) } ?? false },
+            set: { value in
+                guard let account else { return }
+                if value {
+                    pendingAccount = account
+                } else {
+                    autoReset.setEnabled(false, for: account)
+                }
+            }
+        )
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(title)
+                Spacer(minLength: 8)
+                Toggle(title, isOn: isOn)
+                    .labelsHidden()
+                    .settingsSwitchStyle()
+                    .disabled(account == nil)
+            }
+            .accountActionRowPadding()
+            if let account {
+                if isOn.wrappedValue, autoReset.isPaused(for: account) {
+                    SettingsNote(
+                        L10n.accounts(
+                            "Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume."
+                        )
+                    ).accountActionRowPadding()
+                } else if isOn.wrappedValue, let result = autoReset.result(for: account) {
+                    Text(status(result)).font(.caption).foregroundStyle(.secondary).accountActionRowPadding()
+                }
+            } else {
+                SettingsNote(L10n.accounts("Refresh usage to verify this account.")).accountActionRowPadding()
+            }
+        }
+        .cardSurface()
+        .onChange(of: account) { pendingAccount = nil }
+        .alert(
+            confirmationTitle,
+            isPresented: Binding(get: { pendingAccount != nil }, set: { if !$0 { pendingAccount = nil } }),
+            presenting: pendingAccount
+        ) { key in
+            Button(L10n.accounts("Enable")) {
+                guard autoReset.accountKey(for: card) == key else { return }
+                autoReset.setEnabled(true, for: key)
+            }
+            Button(L10n.accounts("Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(
+                L10n.accounts(
+                    "While egasu is running, it will try to use a reset on this account 5 minutes before it expires. This can change your next reset time and cannot be undone."
+                )
+            )
+        }
+    }
+
+    private var confirmationTitle: String {
+        guard let name, !concealsAccountNames else { return L10n.accounts("Automatically Use Expiring Resets?") }
+        return L10n.accounts("Automatically Use Expiring Resets for %@?", name)
+    }
+
+    private func status(_ result: ResetClaimOutcome) -> String {
+        switch result {
+        case .success: L10n.accounts("Last automatic reset succeeded.")
+        case .nothingToReset: L10n.accounts("Codex did not need a reset.")
+        case .noCredit: L10n.accounts("The expiring reset was no longer available.")
+        case .failed: L10n.accounts("Could not confirm the automatic reset. Check usage before trying again.")
+        }
     }
 }
 
