@@ -101,3 +101,15 @@
 "Project IDs" = "Project IDs";
 "Empty for the whole organization" = "Empty for the whole organization";
 "Separate project IDs with commas." = "Separate project IDs with commas.";
+"Auto-Use Expiring Resets" = "Auto-Use Expiring Resets";
+"Refresh usage to verify this account." = "Refresh usage to verify this account.";
+"Verify that the saved login and the account used to fetch usage match." = "Verify that the saved login and the account used to fetch usage match.";
+"Automatically Use Expiring Resets?" = "Automatically Use Expiring Resets?";
+"Automatically Use Expiring Resets for %@?" = "Automatically Use Expiring Resets for %@?";
+"Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume." = "Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume.";
+"Enable" = "Enable";
+"While egasu is running, it will try to use a reset on this account 5 minutes before it expires. This can change your next reset time and cannot be undone." = "While egasu is running, it will try to use a reset on this account 5 minutes before it expires. This can change your next reset time and cannot be undone.";
+"Last automatic reset succeeded." = "Last automatic reset succeeded.";
+"Codex did not need a reset." = "Codex did not need a reset.";
+"The expiring reset was no longer available." = "The expiring reset was no longer available.";
+"Could not confirm the automatic reset. Check usage before trying again." = "Could not confirm the automatic reset. Check usage before trying again.";

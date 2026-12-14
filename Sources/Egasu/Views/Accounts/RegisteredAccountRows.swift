@@ -77,6 +77,14 @@ struct RegisteredAccountRows: View {
         )
         return VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
             settings
+            if profile.family == "codex" {
+                CodexAutoResetRow(
+                    card: settings.accountID,
+                    profile: profile,
+                    signInState: signInState,
+                    autoReset: container.codexAutoReset
+                )
+            }
             if hasPendingSwitch {
                 rowButton(L10n.accounts("Use %@: %@", familyTitle, profile.label)) { recoverySelection = profile }
                     .cardSurface()

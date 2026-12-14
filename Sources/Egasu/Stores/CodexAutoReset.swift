@@ -47,7 +47,21 @@ final class CodexAutoReset {
         attempts = defaults.dictionary(forKey: Self.attemptsKey) as? [String: Date] ?? [:]
     }
 
-    func accountKey(for card: String) -> String? { accounts[card]?.key }
+    func accountKey(
+        for card: String,
+        profile: AccountProfile? = nil,
+        signInState: AccountSignInProbe.State? = nil
+    ) -> String? {
+        guard let account = accounts[card] else { return nil }
+        guard let profile else { return account.key }
+        // 선택한 프로필과 공유 홈의 로그인은 같은 워크스페이스 안에서도 사용자가 다를 수 있음.
+        guard case .ready(let workspace, _, let savedKey) = signInState,
+            workspace == profile.identityKey, savedKey == account.key
+        else { return nil }
+        if case .accountSnapshot(let id) = account.binding.source, id != profile.id { return nil }
+        return account.key
+    }
+
     func isEnabled(for key: String) -> Bool { enabled.contains(key) }
     func result(for key: String) -> ResetClaimOutcome? { results[key] }
     func isPaused(for key: String) -> Bool { unconfirmed.contains(key) && !active.contains(key) }

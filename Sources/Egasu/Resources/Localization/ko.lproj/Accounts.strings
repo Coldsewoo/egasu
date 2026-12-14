@@ -101,3 +101,15 @@
 "Project IDs" = "프로젝트 ID";
 "Empty for the whole organization" = "비워 두면 조직 전체";
 "Separate project IDs with commas." = "프로젝트 ID는 쉼표로 구분하세요.";
+"Auto-Use Expiring Resets" = "만료 5분 전 초기화권 자동 사용";
+"Refresh usage to verify this account." = "사용량을 새로 고쳐 계정을 확인하세요.";
+"Verify that the saved login and the account used to fetch usage match." = "저장된 로그인과 사용량을 조회한 계정이 일치하는지 확인하세요.";
+"Automatically Use Expiring Resets?" = "만료 예정인 초기화권을 자동으로 사용할까요?";
+"Automatically Use Expiring Resets for %@?" = "%@ 계정의 만료 예정 초기화권을 자동으로 사용할까요?";
+"Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume." = "마지막 사용 결과를 확인할 수 없어 자동 사용을 일시 중지했습니다. Codex 사용 내역을 확인한 뒤 이 설정을 껐다가 다시 켜면 재개됩니다.";
+"Enable" = "켜기";
+"While egasu is running, it will try to use a reset on this account 5 minutes before it expires. This can change your next reset time and cannot be undone." = "egasu가 실행 중이면 이 계정의 초기화권을 만료 5분 전에 자동으로 사용합니다. 다음 한도 초기화 시각이 바뀔 수 있으며 사용 후에는 되돌릴 수 없습니다.";
+"Last automatic reset succeeded." = "마지막 자동 초기화에 성공했습니다.";
+"Codex did not need a reset." = "Codex에서 초기화가 필요하지 않다고 응답했습니다.";
+"The expiring reset was no longer available." = "만료 예정인 초기화권을 더 이상 사용할 수 없습니다.";
+"Could not confirm the automatic reset. Check usage before trying again." = "자동 초기화 결과를 확인하지 못했습니다. 다시 시도하기 전에 사용량을 확인하세요.";

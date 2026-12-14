@@ -101,3 +101,15 @@
 "Project IDs" = "プロジェクト ID";
 "Empty for the whole organization" = "空欄で組織全体";
 "Separate project IDs with commas." = "複数のプロジェクト ID はカンマで区切ります。";
+"Auto-Use Expiring Resets" = "期限の5分前にリセットを自動使用";
+"Refresh usage to verify this account." = "使用量を更新してアカウントを確認してください。";
+"Verify that the saved login and the account used to fetch usage match." = "保存したログインと使用量の取得に使ったアカウントが一致しているか確認してください。";
+"Automatically Use Expiring Resets?" = "期限が近いリセットを自動で使用しますか？";
+"Automatically Use Expiring Resets for %@?" = "%@ の期限が近いリセットを自動で使用しますか？";
+"Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume." = "前回の結果を確認できないため、自動使用を一時停止しました。Codex の使用履歴を確認し、この設定をオフにしてから再度オンにすると再開します。";
+"Enable" = "有効にする";
+"While egasu is running, it will try to use a reset on this account 5 minutes before it expires. This can change your next reset time and cannot be undone." = "egasu の起動中、このアカウントのリセットを期限の5分前に自動で使用します。次回の上限リセット時刻が変わる場合があります。この操作は取り消せません。";
+"Last automatic reset succeeded." = "前回の自動リセットは成功しました。";
+"Codex did not need a reset." = "Codex はリセットが不要と判断しました。";
+"The expiring reset was no longer available." = "期限が近いリセットは利用できなくなりました。";
+"Could not confirm the automatic reset. Check usage before trying again." = "自動リセットの結果を確認できませんでした。再試行する前に使用量を確認してください。";
