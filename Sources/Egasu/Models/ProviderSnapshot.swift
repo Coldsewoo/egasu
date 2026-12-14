@@ -56,6 +56,8 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
     var freshnessDate: Date { quotaObservedAt ?? refreshedAt }
     /// 실제 성공 응답의 인증 연결. 디스크 캐시·공유 출력에서 제외하여 재실행 후 fresh 조회 전 소비 금지.
     var codexResetClaimBinding: CodexResetClaimBinding?
+    /// 자동 사용 직전 재검증할 원본 ID와 만료 시각. 디스크 캐시·공유 출력에서 제외.
+    var codexResetCredits: [CodexResetCredit] = []
     /// 현재 Claude 응답의 종류별 초기화권. 조회 불가와 보유량 0개를 구분하고 저장하지 않음.
     var claudeResetCredits: [ClaudeResetCredit]?
     /// 현재 응답의 Antigravity 초기화권과 출처. 디스크 캐시·공유 출력에서 제외하여 재실행 후 fresh 조회 전 사용 금지.

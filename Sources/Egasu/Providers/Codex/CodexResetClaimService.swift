@@ -11,6 +11,13 @@ enum ResetClaimOutcome: Equatable, Sendable {
 /// 표시한 사용량의 인증 출처·주체로만 크레딧 소비. 재시도도 같은 확인·크레딧에 결합.
 @MainActor
 final class CodexResetClaimService {
+    struct AutomaticRequest {
+        let credit: CodexResetCredit
+        let isCurrent: @MainActor () -> Bool
+        let willSubmit: @MainActor () -> Void
+        let transientFailure: @MainActor () -> Void
+    }
+
     struct MatchedCredit {
         let binding: CodexResetClaimBinding
         let expiry: Date
@@ -23,6 +30,7 @@ final class CodexResetClaimService {
     enum CreditSelection: Equatable {
         case available(id: String, expiry: Date, remaining: Int?)
         case unavailable
+        case replaced
         case emptyInventory
         case unknown
     }
@@ -44,9 +52,10 @@ final class CodexResetClaimService {
     private let usageClient: CodexUsageClient
     private let credentialLoader: (CodexAuthState.Source, Bool) async throws -> CodexAuthState?
     private let now: () -> Date
-    private let isCurrent: () -> Bool
+    let isCurrent: () -> Bool
     private let refreshAfterClaim: (CodexResetClaimBinding) async -> Void
     private let workQueue: BackgroundWorkQueue
+    var onManualSubmission: ((CodexResetClaimBinding, Date) -> Void)?
     var onUnavailable: ((UnavailableCredits) -> Void)?
     let requestState: RequestState
 
@@ -106,7 +115,8 @@ final class CodexResetClaimService {
     func claim(
         creditExpiringAt expiry: Date,
         redeemRequestID: String,
-        binding: CodexResetClaimBinding
+        binding: CodexResetClaimBinding,
+        automatic: AutomaticRequest? = nil
     ) async -> ResetClaimOutcome {
         guard !Task.isCancelled, isCurrent(), requestState.activeRequestIDs.insert(redeemRequestID).inserted else {
             return bindingFailure()
@@ -120,7 +130,14 @@ final class CodexResetClaimService {
         }
         let deadline = previous == nil ? expiry : previous?.firstConsumeDeadline
         if let deadline, deadline <= now() { return .noCredit }
-        guard let initial = await loadCredential(for: binding, allowInteraction: true) else { return .failed }
+        if let automatic {
+            guard binding.automaticWorkspaceID != nil, automatic.credit.expiry == expiry,
+                automatic.isCurrent(), previous == nil
+            else { return .failed }
+        }
+        guard let initial = await loadCredential(for: binding, allowInteraction: automatic == nil) else {
+            return .failed
+        }
 
         let matched: MatchedCredit
         var confirmedExpiries: [Date]?
@@ -135,6 +152,7 @@ final class CodexResetClaimService {
                     accountID: initial.auth.tokens?.accountID
                 )
             } catch {
+                if error is URLError { automatic?.transientFailure() }
                 AppDiagnostics.failure(
                     .resetClaim,
                     error: error,
@@ -147,13 +165,23 @@ final class CodexResetClaimService {
             guard (200..<300).contains(list.statusCode),
                 let body = (try? JSONSerialization.jsonObject(with: list.body)) as? [String: Any]
             else {
+                if (500..<600).contains(list.statusCode) { automatic?.transientFailure() }
                 return responseFailure(list, context: "credit list")
             }
             let observedAt = now()
-            let selection = Self.creditSelection(in: body, expiringAt: expiry, now: observedAt)
+            let selection = Self.creditSelection(
+                in: body,
+                expiringAt: expiry,
+                now: observedAt,
+                creditID: automatic?.credit.id
+            )
             switch selection {
             case .unknown:
                 return responseFailure(list, context: "credit list")
+            case .replaced:
+                // 같은 시각의 다른 권에 대한 만료 알림 유지.
+                await refreshIfBound(to: binding, ticket: ticket)
+                return .noCredit
             case .unavailable, .emptyInventory:
                 onUnavailable?(
                     selection == .emptyInventory
@@ -178,7 +206,8 @@ final class CodexResetClaimService {
                     remainingAtExpiry: remaining,
                     firstConsumeDeadline: min(expiry, actualExpiry)
                 )
-                requestState.matchedCredits[redeemRequestID] = matched
+                // 자동 재시도는 예약한 권으로 목록을 다시 확인. 수동 확인에만 선택 기록 유지.
+                if automatic == nil { requestState.matchedCredits[redeemRequestID] = matched }
             }
         }
 
@@ -186,6 +215,12 @@ final class CodexResetClaimService {
         guard let current = await loadCredential(for: binding, allowInteraction: false), !Task.isCancelled, isCurrent()
         else { return .failed }
         if let deadline = matched.firstConsumeDeadline, deadline <= now() { return .noCredit }
+        guard automatic?.isCurrent() != false else { return .failed }
+        if let automatic {
+            automatic.willSubmit()
+        } else {
+            onManualSubmission?(binding, matched.expiry)
+        }
         requestState.matchedCredits[redeemRequestID]?.firstConsumeDeadline = nil
         let response: HTTPResponse
         do {
@@ -196,6 +231,7 @@ final class CodexResetClaimService {
                 redeemRequestID: redeemRequestID
             )
         } catch {
+            if error is URLError { automatic?.transientFailure() }
             AppDiagnostics.failure(
                 .resetClaim,
                 error: error,
@@ -204,6 +240,7 @@ final class CodexResetClaimService {
             )
             return .failed
         }
+        if (500..<600).contains(response.statusCode) { automatic?.transientFailure() }
         let result = Self.consumeResult(response)
         let outcome = result.outcome
         guard outcome != .failed else { return responseFailure(response, context: "consume") }
@@ -213,12 +250,16 @@ final class CodexResetClaimService {
             category: outcome == .success ? nil : .notAvailable,
             providerID: "codex"
         )
-        if outcome == .success || outcome == .noCredit, let onUnavailable {
+        if outcome == .success || outcome == .noCredit, onUnavailable != nil || automatic != nil {
             if result.alreadyRedeemed, matched.binding.verifiedAccountKey != nil {
                 let expiries = await remainingExpiries(afterReplay: matched)
-                onUnavailable(.replayed(matched, confirmedExpiries: expiries))
+                if automatic != nil, expiries == nil {
+                    await refreshIfBound(to: binding, ticket: ticket)
+                    return .failed
+                }
+                onUnavailable?(.replayed(matched, confirmedExpiries: expiries))
             } else {
-                onUnavailable(
+                onUnavailable?(
                     .credit(
                         matched,
                         confirmedExpiries: outcome == .success && !result.alreadyRedeemed ? confirmedExpiries : nil
@@ -351,8 +392,12 @@ final class CodexResetClaimService {
     }
 
     /// 같은 초의 권 중 원래 만료 시각 우선. 목록이 불완전하면 부재를 확정하지 않음.
-    static func creditSelection(in body: [String: Any], expiringAt expiry: Date, now: Date = Date()) -> CreditSelection
-    {
+    static func creditSelection(
+        in body: [String: Any],
+        expiringAt expiry: Date,
+        now: Date = Date(),
+        creditID: String? = nil
+    ) -> CreditSelection {
         guard let available = CodexUsageMapper.availableResetCredits(in: body, at: now) else { return .unknown }
         if available.isEmpty, ProviderParse.number(body["available_count"]) == 0 { return .emptyInventory }
         let dated = available.compactMap { credit in credit.expiry.map { (expiry: $0, id: credit.id) } }
@@ -360,6 +405,17 @@ final class CodexResetClaimService {
         let complete = dated.count == available.count && countMatches
         let second = floor(expiry.timeIntervalSince1970)
         let matching = dated.filter { floor($0.expiry.timeIntervalSince1970) == second }
+        if let creditID {
+            guard body["available_count"] != nil, countMatches else { return .unknown }
+            guard matching.contains(where: { $0.expiry == expiry && $0.id == creditID }) else {
+                return matching.isEmpty && complete ? .unavailable : .replaced
+            }
+            let target = CodexResetCredit(id: creditID, expiry: expiry)
+            guard CodexUsageMapper.automaticTargets(in: body, available: available).contains(target) else {
+                return .unknown
+            }
+            return .available(id: creditID, expiry: expiry, remaining: complete ? matching.count - 1 : nil)
+        }
         let exact = matching.first { $0.expiry == expiry && $0.id != nil }
         if let selected = exact ?? matching.first(where: { $0.id != nil }), let id = selected.id {
             guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

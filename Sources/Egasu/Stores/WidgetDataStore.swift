@@ -89,6 +89,7 @@ final class WidgetDataStore {
     var providerErrors: [String: String] {
         refreshResults.compactMapValues { $0.failure?.message }
     }
+    @ObservationIgnored weak var codexAutoReset: CodexAutoReset?
     @ObservationIgnored private var creditExpiryReminders: CodexCreditExpiryReminders?
     /// 할당량 알림 평가기 — 저장소는 순회마다 활성 한도 지표를 수집하여 전달.
     @ObservationIgnored private let notificationEvaluator = QuotaNotificationEvaluator()
@@ -202,17 +203,26 @@ final class WidgetDataStore {
         refreshCoordinator.onRefreshOutcome = { [weak self] id, outcome, category, trigger, degraded in
             guard let self else { return }
             if outcome == .failed, category == .authExpired || category == .authInvalid || category == .notLoggedIn {
+                self.codexAutoReset?.invalidate([id])
                 self.invalidateCreditReminders([id])
             }
             self.onRefreshOutcome?(id, outcome, category, trigger, degraded)
         }
         refreshCoordinator.onQuotaInvalidated = { [weak self] ids in
             guard let self else { return }
+            self.codexAutoReset?.invalidate(ids)
             if let ids { self.invalidateCreditReminders(ids) }
             self.onQuotaInvalidated?(ids)
         }
         refreshCoordinator.onFreshSnapshot = { [weak self] snapshot, descriptors, trigger in
             guard let self else { return }
+            if let autoReset = self.codexAutoReset, ProviderAccountID.family(of: snapshot.providerID) == "codex" {
+                if self.codexCreditAccount(snapshot) != nil {
+                    autoReset.receive(snapshot)
+                } else {
+                    autoReset.invalidate([snapshot.providerID])
+                }
+            }
             if self.creditExpiryReminders?.accept(snapshot) == true,
                 self.notificationSettings?().codexCreditExpiry == true
             {
@@ -291,11 +301,11 @@ final class WidgetDataStore {
 
     private func codexSnapshots(for account: String) -> [ProviderSnapshot] {
         localSnapshots.values.filter {
-            ProviderAccountID.family(of: $0.providerID) == "codex" && creditReminderAccount($0) == account
+            ProviderAccountID.family(of: $0.providerID) == "codex" && codexCreditAccount($0) == account
         }
     }
 
-    private func creditReminderAccount(_ snapshot: ProviderSnapshot) -> String? {
+    private func codexCreditAccount(_ snapshot: ProviderSnapshot) -> String? {
         if case .account(let workspace) = claimRefreshBinding(providerID: snapshot.providerID),
             snapshot.codexSwitchIdentity != workspace
         {
@@ -319,7 +329,7 @@ final class WidgetDataStore {
         let accounts = localSnapshots.compactMap { id, snapshot -> (String, String, ProviderSnapshot)? in
             guard enabled, ProviderAccountID.family(of: id) == "codex", isProviderEnabled(id),
                 !creditExpiryReminders.invalidatedCards.contains(id), reconciliationFailure(for: id) == nil,
-                let account = creditReminderAccount(snapshot)
+                let account = codexCreditAccount(snapshot)
             else { return nil }
             let provider = ProviderAccountID.cardTitle(providerID: id, fallback: snapshot.displayName)
             let name = creditReminderName(snapshot) ?? provider

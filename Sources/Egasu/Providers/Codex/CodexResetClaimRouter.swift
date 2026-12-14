@@ -8,6 +8,7 @@ final class CodexResetClaimRouter {
     private var servicesByCard: [String: CodexResetClaimService]
     private let refreshAfterClaim: (String, CodexResetClaimBinding) async -> Void
     private let workQueue: BackgroundWorkQueue
+    weak var autoReset: CodexAutoReset?
     var onUnavailable: ((String, CodexResetClaimService.UnavailableCredits) -> Void)?
     private var generation = 0
     private var identityKeysByCard: [String: String] = [:]
@@ -30,6 +31,21 @@ final class CodexResetClaimRouter {
         servicesByCard[cardID]
     }
 
+    /// 등록 계정은 현재 카드와 프로필·워크스페이스가 모두 같은 저장 로그인만 허용.
+    func automaticService(for cardID: String, binding: CodexResetClaimBinding) -> CodexResetClaimService? {
+        guard let workspace = binding.automaticWorkspaceID else { return nil }
+        let expected = identityKeysByCard[cardID]
+        switch binding.source {
+        case .accountSnapshot(let profileID):
+            guard cardID == AccountUsageCardPlanner.cardID(family: "codex", profileID: profileID),
+                expected == workspace
+            else { return nil }
+        case .file, .keychain:
+            guard cardID == "codex", expected == nil || expected == workspace else { return nil }
+        }
+        return service(for: cardID)
+    }
+
     /// 확인한 인증은 고정하고 실행 시점의 카드 service 사용.
     func claimAction(
         for cardID: String,
@@ -47,6 +63,7 @@ final class CodexResetClaimRouter {
                 )
                 return .failed
             }
+            guard self?.autoReset?.isClaiming(binding) != true else { return .failed }
             return await service.claim(creditExpiringAt: expiry, redeemRequestID: redeemRequestID, binding: binding)
         }
     }
@@ -82,6 +99,9 @@ final class CodexResetClaimRouter {
                 },
                 workQueue: workQueue
             )
+            service.onManualSubmission = { [weak self] binding, expiry in
+                self?.autoReset?.willSubmit(binding, expiry: expiry)
+            }
             service.onUnavailable = { [weak self] credits in self?.onUnavailable?(cardID, credits) }
             return (cardID, service)
         }

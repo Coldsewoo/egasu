@@ -65,15 +65,21 @@ final class RefreshWakeSignal {
         }
     }
 
+    func wake() {
+        continuation.yield()
+    }
+
     /// 보관된 신호·새 신호·시간 제한 중 먼저 도착하면 반환 — 작업 취소 시에도 즉시 반환.
     /// 신호와 시간 제한이 겹치면 남은 신호는 다음 대기에서 소비 가능. 소비자는 순차 갱신 루프 하나로 제한.
-    func waitForWake(timeout: TimeInterval) async {
-        let timer = Task { [continuation] in
-            try? await Task.sleep(for: .seconds(timeout))
-            guard !Task.isCancelled else { return }
-            continuation.yield()
+    func waitForWake(timeout: TimeInterval?) async {
+        let timer = timeout.map { delay in
+            Task { [continuation] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+                continuation.yield()
+            }
         }
-        defer { timer.cancel() }
+        defer { timer?.cancel() }
         var iterator = stream.makeAsyncIterator()
         _ = await iterator.next()
     }
