@@ -107,7 +107,7 @@ final class CodexAutoReset {
     /// 응답 유실·앱 재시작 때 다른 권을 고르지 않도록 수동 사용도 전송 직전에 기록.
     func willSubmit(_ binding: CodexResetClaimBinding, expiry: Date) {
         let date = now()
-        guard let key = binding.verifiedAccountKey, enabled.contains(key), expiry > date,
+        guard let key = binding.verifiedAccountKey, expiry > date,
             expiry.timeIntervalSince(date) <= Self.lead
         else { return }
         attempts = attempts.filter { $0.value > date }

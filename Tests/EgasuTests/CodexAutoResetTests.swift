@@ -201,6 +201,20 @@ final class CodexAutoResetTests: XCTestCase {
         f.afterList = nil
     }
 
+    func testOptingInAfterManualUseCannotSpendAnotherCreditWithTheSameExpiry() async throws {
+        let f = try fixture(seconds: 120)
+        let (router, binding) = try router(for: f)
+        let manual = try XCTUnwrap(router.claimAction(for: "codex", binding: binding))
+        let expiry = f.credits[0].expiry
+        let result = await manual(expiry, UUID().uuidString)
+        XCTAssertEqual(result, .success)
+        f.credits = [.init(id: "other", expiry: expiry)]
+        f.auto = f.makeAuto()
+        f.enable()
+        await f.check()
+        XCTAssertEqual(f.http.requests.map(\.method), ["GET", "POST"])
+    }
+
     func testDisablingDuringRetryAndRepeatedServerErrorsStopAtTheAttemptLimit() async throws {
         for disable in [true, false] {
             let f = try fixture()
