@@ -103,6 +103,7 @@
 "Separate project IDs with commas." = "Separate project IDs with commas.";
 "Auto-Use Expiring Resets" = "Auto-Use Expiring Resets";
 "Refresh usage to verify this account." = "Refresh usage to verify this account.";
+"Verify that the saved login and the account used to fetch usage match." = "Verify that the saved login and the account used to fetch usage match.";
 "Automatically Use Expiring Resets?" = "Automatically Use Expiring Resets?";
 "Automatically Use Expiring Resets for %@?" = "Automatically Use Expiring Resets for %@?";
 "Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume." = "Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume.";

@@ -132,6 +132,51 @@ final class CodexAutoResetAccountTests: XCTestCase {
         XCTAssertEqual(ProviderParse.jsonObject(body)?["credit_id"] as? String, "credit-\(account.card)")
     }
 
+    func testNamedProfileMustMatchTheLiveUserAndWorkspaceBeforeConsent() throws {
+        let saved = try account(subject: "alice", workspace: "team")
+        let profile = AccountProfile(
+            id: "selected",
+            family: "codex",
+            label: "Alice",
+            identityKey: saved.workspace,
+            createdAt: Self.now
+        )
+        let keychain = ServiceKeychain()
+        let auth = CodexAuth(tokens: CodexTokens(accessToken: saved.token, accountID: saved.workspace))
+        let credential = String(decoding: try JSONEncoder().encode(auth), as: UTF8.self)
+        try AccountCredentialVault(keychain: keychain).save(
+            .init(credential: credential, claudeOAuthAccount: nil),
+            profile: profile
+        )
+        let state = AccountSignInProbe(keychain: keychain).state(for: profile, isSelected: true)
+        let auto = scheduler()
+        auto.receive(saved.snapshot)
+        XCTAssertEqual(auto.accountKey(for: saved.card, profile: profile, signInState: state), saved.key)
+        XCTAssertNil(auto.accountKey(for: saved.card, profile: profile, signInState: .needsSignIn))
+        XCTAssertNil(auto.accountKey(for: saved.card, profile: profile))
+
+        let registered = try account(subject: "alice", workspace: "team", profileID: profile.id)
+        auto.receive(registered.snapshot)
+        XCTAssertEqual(auto.accountKey(for: registered.card, profile: profile, signInState: state), saved.key)
+        let otherProfile = try account(subject: "alice", workspace: "team", profileID: "different")
+        auto.receive(otherProfile.snapshot)
+        XCTAssertNil(auto.accountKey(for: otherProfile.card, profile: profile, signInState: state))
+
+        for other in [
+            try account(subject: "bob", workspace: "team"),
+            try account(subject: "alice", workspace: "personal"),
+        ] {
+            var snapshot = other.snapshot
+            let tokens = CodexTokens(accessToken: other.token, accountID: other.workspace)
+            snapshot.codexResetClaimBinding = CodexResetClaimBinding(
+                authState: .init(auth: CodexAuth(tokens: tokens), source: .keychain)
+            )
+            auto.receive(snapshot)
+            XCTAssertEqual(auto.accountKey(for: other.card), other.key)
+            XCTAssertNil(auto.accountKey(for: other.card, profile: profile, signInState: state))
+        }
+    }
+
     func testSameExpiryUsesOnlyOptedInUsersAndWorkspacesWhileFirstRefreshIsWaiting() async throws {
         let shared = try account(subject: "alice", workspace: "team")
         let saved = try account(subject: "bob", workspace: "team", profileID: "other-user")

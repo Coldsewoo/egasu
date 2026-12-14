@@ -6,7 +6,7 @@ import Foundation
 struct AccountSignInProbe: Sendable {
     enum State: Equatable, Sendable {
         /// 저장 스냅샷의 신원이 등록 계정과 일치하고 사용 가능한 인증 형식 보유.
-        case ready(identityKey: String, label: String?)
+        case ready(identityKey: String, label: String?, codexAccountKey: String? = nil)
         /// 등록 계정의 인증으로 확인할 수 있는 로그인 스냅샷 부재.
         case needsSignIn
         /// 승인·잠금 등으로 스냅샷 확인 불가 — 전환 시 승인 창을 허용해 재확인 가능.
@@ -79,6 +79,8 @@ struct AccountSignInProbe: Sendable {
                 return .needsSignIn
             }
         }
-        return .ready(identityKey: identityKey, label: label)
+        let codexAccountKey =
+            profile.family == "codex" ? CodexResetClaimBinding.verifiedAccountKey(for: snapshot.credential) : nil
+        return .ready(identityKey: identityKey, label: label, codexAccountKey: codexAccountKey)
     }
 }

@@ -12,16 +12,14 @@ struct AccountDetailView: View {
 
     var body: some View {
         if let provider = container.accountManagementProvider(id: accountID) {
-            let profile = registeredProfile
             let settings = AccountMetricSettings(
                 accountID: accountID,
-                accountName: profile?.label,
                 reorderSpaceName: reorderSpaceName,
                 reorderLift: $reorderLift,
                 rowFrames: rowFrames
             )
             VStack(alignment: .leading, spacing: 0) {
-                if let profile {
+                if let profile = registeredProfile {
                     RegisteredAccountRows(
                         profile: profile,
                         problem: problemMessage,
@@ -33,6 +31,14 @@ struct AccountDetailView: View {
                     AccountDetailHeader(accountID: accountID, problem: problemMessage)
                     VStack(alignment: .leading, spacing: PanelMetrics.sectionSpacing) {
                         settings
+                        if accountID == "codex" {
+                            CodexAutoResetRow(
+                                card: accountID,
+                                profile: nil,
+                                signInState: nil,
+                                autoReset: container.codexAutoReset
+                            )
+                        }
                         ProviderAccountRows(
                             provider: provider,
                             keyProvider: container.apiKeyProviders.first { $0.provider.id == accountID },
@@ -66,10 +72,8 @@ struct AccountDetailView: View {
 }
 
 struct AccountMetricSettings: View {
-    @Environment(AppContainer.self) private var container
     @Environment(LayoutStore.self) private var layout
     let accountID: String
-    let accountName: String?
     let reorderSpaceName: String
     @Binding var reorderLift: ReorderLift?
     let rowFrames: [String: CGRect]
@@ -89,25 +93,23 @@ struct AccountMetricSettings: View {
             reorderLift: $reorderLift,
             rowFrames: rowFrames
         )
-        if ProviderAccountID.family(of: accountID) == "codex" {
-            CodexAutoResetRow(
-                card: accountID,
-                name: accountName,
-                autoReset: container.codexAutoReset
-            )
-        }
     }
 }
 
-private struct CodexAutoResetRow: View {
+struct CodexAutoResetRow: View {
     @Environment(\.concealsAccountNames) private var concealsAccountNames
     let card: String
-    let name: String?
+    let profile: AccountProfile?
+    let signInState: AccountSignInProbe.State?
     let autoReset: CodexAutoReset
     @State private var pendingAccount: String?
 
+    private var verifiedAccount: String? {
+        autoReset.accountKey(for: card, profile: profile, signInState: signInState)
+    }
+
     var body: some View {
-        let account = autoReset.accountKey(for: card)
+        let account = verifiedAccount
         let title = L10n.accounts("Auto-Use Expiring Resets")
         let isOn = Binding(
             get: { account.map { autoReset.isEnabled(for: $0) } ?? false },
@@ -140,6 +142,10 @@ private struct CodexAutoResetRow: View {
                 } else if isOn.wrappedValue, let result = autoReset.result(for: account) {
                     Text(status(result)).font(.caption).foregroundStyle(.secondary).accountActionRowPadding()
                 }
+            } else if profile != nil, autoReset.accountKey(for: card) != nil {
+                SettingsNote(
+                    L10n.accounts("Verify that the saved login and the account used to fetch usage match.")
+                ).accountActionRowPadding()
             } else {
                 SettingsNote(L10n.accounts("Refresh usage to verify this account.")).accountActionRowPadding()
             }
@@ -152,7 +158,7 @@ private struct CodexAutoResetRow: View {
             presenting: pendingAccount
         ) { key in
             Button(L10n.accounts("Enable")) {
-                guard autoReset.accountKey(for: card) == key else { return }
+                guard verifiedAccount == key else { return }
                 autoReset.setEnabled(true, for: key)
             }
             Button(L10n.accounts("Cancel"), role: .cancel) {}
@@ -166,7 +172,9 @@ private struct CodexAutoResetRow: View {
     }
 
     private var confirmationTitle: String {
-        guard let name, !concealsAccountNames else { return L10n.accounts("Automatically Use Expiring Resets?") }
+        guard let name = profile?.label, !concealsAccountNames else {
+            return L10n.accounts("Automatically Use Expiring Resets?")
+        }
         return L10n.accounts("Automatically Use Expiring Resets for %@?", name)
     }
 

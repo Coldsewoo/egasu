@@ -103,6 +103,7 @@
 "Separate project IDs with commas." = "複数のプロジェクト ID はカンマで区切ります。";
 "Auto-Use Expiring Resets" = "期限の5分前にリセットを自動使用";
 "Refresh usage to verify this account." = "使用量を更新してアカウントを確認してください。";
+"Verify that the saved login and the account used to fetch usage match." = "保存したログインと使用量の取得に使ったアカウントが一致しているか確認してください。";
 "Automatically Use Expiring Resets?" = "期限が近いリセットを自動で使用しますか？";
 "Automatically Use Expiring Resets for %@?" = "%@ の期限が近いリセットを自動で使用しますか？";
 "Automatic resets paused because the last result is unknown. Check Codex usage, then turn this setting off and back on to resume." = "前回の結果を確認できないため、自動使用を一時停止しました。Codex の使用履歴を確認し、この設定をオフにしてから再度オンにすると再開します。";
