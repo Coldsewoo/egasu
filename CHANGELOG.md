@@ -2,6 +2,24 @@
 
 This changelog starts with v0.8.0, the first release of this fork.
 
+## v1.1.6
+
+### New Features
+
+- **Accounts**의 Codex 계정 상세에서 만료 5분 전 초기화권 자동 사용 설정 가능.
+  계정별 기본값은 꺼짐.
+  사용 직전에 계정과 초기화권을 다시 확인하고, 사용 결과가 불분명하면 해당 계정의 자동 사용 일시 중지.
+  [#370](https://github.com/kimchanhyung98/egasu/pull/370) · [#371](https://github.com/kimchanhyung98/egasu/pull/371) by @kimchanhyung98
+
+### Chores
+
+- 오프라인 가격표에 모델 2개를 추가하고 기존 모델 10개의 요율 갱신.
+  [#369](https://github.com/kimchanhyung98/egasu/pull/369) by @kimchanhyung98
+
+### Changelog
+
+**Full Changelog**: [v1.1.5...v1.1.6](https://github.com/kimchanhyung98/egasu/compare/695b91ea2abbec2dac81c477fde99964c321b22e...e17247851363009a86aede287fd1ff32c064f57d)
+
 ## v1.1.5
 
 ### New Features
