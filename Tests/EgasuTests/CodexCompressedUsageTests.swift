@@ -51,6 +51,56 @@ final class CodexCompressedUsageTests: XCTestCase {
         XCTAssertEqual(scan?.readFailureCount, 0)
     }
 
+    func testLargeCompressedRolloutJoinsCachedHistoryWithoutAReadWarning() async throws {
+        let home = try CodexLogFixture.makeHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let scanner = CodexLogFixture.scanner(home: home)
+        try write(rows(input: 30, output: 20), "sessions/known.jsonl", under: home)
+        let initial = await scanner.scan(now: now, pricing: pricing)
+        XCTAssertEqual(initial?.series.daily.first?.totalTokens, 50)
+
+        // 작은 압축 프레임을 재사용해 전체 원문을 메모리에 만들지 않고 256 MiB 초과 원장 구성.
+        let timestamp = EgasuISO8601.string(from: now.addingTimeInterval(-120))
+        let context = CodexLogFixture.turnContext(timestamp: timestamp, model: "gpt-5.2")
+        let count = CodexLogFixture.tokenCount(
+            timestamp: timestamp,
+            totals: CodexLogFixture.usage(input: 100, output: 50)
+        )
+        var compressed = try compress(Data("\(context)\n".utf8))
+        let padding = try compress(Data(repeating: 0x20, count: 1024 * 1024) + Data("{}\n".utf8))
+        for _ in 0..<256 { compressed.append(padding) }
+        compressed.append(try compress(Data(count.utf8)))
+        try write(compressed, "sessions/large.jsonl.zst", under: home)
+
+        let scan = await scanner.scan(now: now, pricing: pricing)
+
+        XCTAssertEqual(scan?.series.daily.first?.totalTokens, 200)
+        XCTAssertEqual(try XCTUnwrap(scan?.series.daily.first?.costUSD), 0.34, accuracy: 1e-9)
+        XCTAssertEqual(scan?.readFailureCount, 0)
+        XCTAssertNil(scan?.readWarning)
+    }
+
+    func testCompressedLinesSpanFramesAndEnforceBothByteLimits() throws {
+        let bytes = Data("한글\n\nlast".utf8)
+        let frames = try compress(bytes.prefix(2)) + compress(bytes.dropFirst(2))
+        func lines(maximumBytes: Int, maximumLineBytes: Int) throws -> [Data] {
+            var lines: [Data] = []
+            try UsageZstandard.forEachLine(
+                in: frames,
+                maximumBytes: maximumBytes,
+                maximumLineBytes: maximumLineBytes
+            ) { lines.append($0) }
+            return lines
+        }
+
+        XCTAssertEqual(
+            try lines(maximumBytes: bytes.count, maximumLineBytes: 6),
+            [Data("한글".utf8), Data("last".utf8)]
+        )
+        XCTAssertThrowsError(try lines(maximumBytes: bytes.count - 1, maximumLineBytes: 6))
+        XCTAssertThrowsError(try lines(maximumBytes: bytes.count, maximumLineBytes: 5))
+    }
+
     func testPlainSiblingWinsOverCompressedCopyAndUnreadableCompressedSibling() async throws {
         let home = try CodexLogFixture.makeHome()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -122,7 +172,8 @@ final class CodexCompressedUsageTests: XCTestCase {
         let initial = await scanner.scan(now: now, pricing: pricing)
         XCTAssertEqual(initial?.series.daily.first?.totalTokens, 150)
         try write(Data("invalid zstd".utf8), "sessions/rollout.jsonl.zst", under: home)
-        try write(Data(content.dropLast()), "sessions/truncated.jsonl.zst", under: home)
+        let complete = try compress(rows(input: 10, output: 5) + Data([0x0A]))
+        try write(complete + content.dropLast(), "sessions/truncated.jsonl.zst", under: home)
 
         let failed = await scanner.scan(now: now, pricing: pricing)
         XCTAssertEqual(failed?.readFailureCount, 2)

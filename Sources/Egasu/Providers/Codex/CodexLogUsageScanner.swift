@@ -148,7 +148,7 @@ actor CodexLogUsageScanner {
                     UsageLogNumbers.reportRejectedRows($0.filter(\.invalidNumericValues).count, source: "codex")
                 },
                 parse: { data, path in
-                    if compressedPaths.contains(path) { return Self.parseFile(try UsageZstandard.decode(data)) }
+                    if compressedPaths.contains(path) { return try Self.parseCompressedFile(data) }
                     return Self.parseFile(data)
                 }
             ), !Task.isCancelled

@@ -15,18 +15,63 @@ enum UsageZstandard {
         try decompress(data, maximumBytes: maximumBytes, allowIncompleteFinalFrame: true)
     }
 
+    /// 출력 버퍼와 프레임 경계를 넘는 행만 이어 붙임. 마지막 프레임 검증에 실패하면 호출자가 전체 결과를 폐기.
+    static func forEachLine(
+        in data: Data,
+        maximumBytes: Int,
+        maximumLineBytes: Int,
+        _ visit: (Data) -> Void
+    ) throws {
+        let newline = Data([0x0A])
+        var pending = Data()
+        _ = try forEachChunk(data, maximumBytes: maximumBytes, allowIncompleteFinalFrame: false) { chunk in
+            var start = chunk.startIndex
+            while start < chunk.endIndex {
+                let end = chunk.range(of: newline, in: start..<chunk.endIndex)?.lowerBound ?? chunk.endIndex
+                guard end - start <= maximumLineBytes - pending.count else { throw CocoaError(.coderReadCorrupt) }
+                if end == chunk.endIndex || !pending.isEmpty {
+                    pending.append(chunk[start..<end])
+                    if end < chunk.endIndex {
+                        visit(pending)
+                        pending = Data()
+                    }
+                } else if start < end {
+                    visit(chunk[start..<end])
+                }
+                start = end + 1
+            }
+        }
+        if !pending.isEmpty { visit(pending) }
+    }
+
     private static func decompress(
         _ data: Data,
         maximumBytes: Int,
         allowIncompleteFinalFrame: Bool
     ) throws -> (data: Data, incomplete: Bool) {
+        var result = Data()
+        let incomplete = try forEachChunk(
+            data,
+            maximumBytes: maximumBytes,
+            allowIncompleteFinalFrame: allowIncompleteFinalFrame
+        ) { result.append($0) }
+        return (result, incomplete)
+    }
+
+    /// 전체 프레임의 출력량을 제한하고 마지막 프레임의 미완성 여부 반환.
+    private static func forEachChunk(
+        _ data: Data,
+        maximumBytes: Int,
+        allowIncompleteFinalFrame: Bool,
+        _ visit: (Data) throws -> Void
+    ) throws -> Bool {
         guard let stream = ZSTD_createDStream() else { throw CocoaError(.coderReadCorrupt) }
         defer { ZSTD_freeDStream(stream) }
         guard ZSTD_isError(ZSTD_initDStream(stream)) == 0 else { throw CocoaError(.coderReadCorrupt) }
         return try data.withUnsafeBytes { bytes in
             var input = ZSTD_inBuffer(src: bytes.baseAddress, size: bytes.count, pos: 0)
-            var result = Data()
-            var buffer = [UInt8](repeating: 0, count: Int(ZSTD_DStreamOutSize()))
+            var bytesLeft = maximumBytes
+            var buffer = Data(count: Int(ZSTD_DStreamOutSize()))
             var remaining = 1
             while input.pos < input.size || remaining != 0 {
                 try Task.checkCancellation()
@@ -34,20 +79,22 @@ enum UsageZstandard {
                 let produced = try buffer.withUnsafeMutableBytes { outputBytes in
                     var output = ZSTD_outBuffer(dst: outputBytes.baseAddress, size: outputBytes.count, pos: 0)
                     remaining = ZSTD_decompressStream(stream, &output, &input)
-                    guard ZSTD_isError(remaining) == 0, output.pos <= maximumBytes - result.count else {
+                    guard ZSTD_isError(remaining) == 0, output.pos <= bytesLeft else {
                         throw CocoaError(.coderReadCorrupt)
                     }
-                    result.append(contentsOf: outputBytes.prefix(output.pos))
                     return output.pos
                 }
-                if produced == 0 && input.pos == previous {
+                if produced > 0 {
+                    bytesLeft -= produced
+                    try visit(buffer.prefix(produced))
+                } else if input.pos == previous {
                     guard allowIncompleteFinalFrame, input.pos == input.size, remaining != 0 else {
                         throw CocoaError(.coderReadCorrupt)
                     }
-                    return (result, true)
+                    return true
                 }
             }
-            return (result, false)
+            return false
         }
     }
 

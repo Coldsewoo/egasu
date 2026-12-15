@@ -3,10 +3,27 @@ import Foundation
 extension CodexLogUsageScanner {
     // MARK: - File parsing
 
+    static func parseFile(_ data: Data) -> [Event] {
+        parseLines { visit in
+            for line in JSONLScanning.lines(in: data) { visit(line) }
+        }
+    }
+
+    static func parseCompressedFile(_ data: Data) throws -> [Event] {
+        try parseLines { visit in
+            try UsageZstandard.forEachLine(
+                in: data,
+                maximumBytes: 1024 * 1024 * 1024,
+                maximumLineBytes: 256 * 1024 * 1024,
+                visit
+            )
+        }
+    }
+
     /// 응답 원장과 대응하는 누적 증가분만 중복 제외. 원장에 없는 소비는 기존 이벤트로 복원.
     /// Child session의 replay된 parent history는 첫 live `task_started`까지 skip. tier 기록이 없는 session은 standard.
     /// Tier는 session 자체 log에서만 추적 — 현재 `config.toml` 참조 시 toggle이 전체 history를 소급 재산정.
-    static func parseFile(_ data: Data) -> [Event] {
+    private static func parseLines(_ forEachLine: (_ visit: (Data) -> Void) throws -> Void) rethrows -> [Event] {
         let turnContextMarker = Data(#""type":"turn_context""#.utf8)
         let tokenCountMarker = Data(#""type":"token_count""#.utf8)
         let usageRecordMarker = Data(#""type":"token_usage_record""#.utf8)
@@ -41,7 +58,7 @@ extension CodexLogUsageScanner {
         // child session의 replay된 parent history 구간 동안 non-nil.
         var replayGate: ChildReplayGate?
 
-        for line in JSONLScanning.lines(in: data) {
+        try forEachLine { line in
             let isTurnContext = line.range(of: turnContextMarker) != nil
             let isSessionMeta = !sawSessionMeta && line.range(of: sessionMetaMarker) != nil
             let isTaskStarted = line.range(of: taskStartedMarker) != nil
@@ -53,8 +70,8 @@ extension CodexLogUsageScanner {
                     || line.range(of: compactedMarker) != nil
                     || line.range(of: taskCompleteMarker) != nil
                     || line.range(of: turnAbortedMarker) != nil
-            else { continue }
-            guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
+            else { return }
+            guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { return }
 
             let type = object["type"] as? String
             let payload = object["payload"] as? [String: Any]
@@ -63,7 +80,7 @@ extension CodexLogUsageScanner {
                 if let responseID = payload?["compaction_response_id"] as? String {
                     compactionBoundaries[responseID] = usageBoundary
                 }
-                continue
+                return
             }
 
             if type == "turn_context" {
@@ -75,7 +92,7 @@ extension CodexLogUsageScanner {
                 if let currentTurnID {
                     turnContexts[currentTurnID] = (currentModel, currentTierIsFast, currentTierIsUltrafast)
                 }
-                continue
+                return
             }
             // 파일 자신의 (첫) session_meta만 인정 — child 파일은 자기 것 직후에 parent의 session_meta도 replay.
             if type == "session_meta", !sawSessionMeta {
@@ -95,7 +112,7 @@ extension CodexLogUsageScanner {
                         replayGate = .untilSelfTimedTaskStarted
                     }
                 }
-                continue
+                return
             }
             if isThreadSettings, type == "event_msg",
                 payload?["type"] as? String == "thread_settings_applied"
@@ -109,7 +126,7 @@ extension CodexLogUsageScanner {
                     let model = settings.flatMap(modelName(in:)) ?? payload.flatMap(modelName(in:)) ?? currentModel
                     turnContexts[currentTurnID] = (model, currentTierIsFast, currentTierIsUltrafast)
                 }
-                continue
+                return
             }
             if type == "token_usage_record", let payload, replayGate == nil,
                 let timestampRaw = object["timestamp"] as? String,
@@ -138,10 +155,10 @@ extension CodexLogUsageScanner {
                             invalidNumericValues: true
                         )
                     )
-                    continue
+                    return
                 }
                 let recordID = sessionID + ":" + responseID
-                guard usage.total > 0, seenRecords.insert(recordID).inserted else { continue }
+                guard usage.total > 0, seenRecords.insert(recordID).inserted else { return }
                 let context =
                     turnID.flatMap { turnContexts[$0] }
                     ?? (currentModel, currentTierIsFast, currentTierIsUltrafast)
@@ -162,9 +179,9 @@ extension CodexLogUsageScanner {
                         usageRecordID: recordID
                     )
                 )
-                continue
+                return
             }
-            guard type == "event_msg", let payload else { continue }
+            guard type == "event_msg", let payload else { return }
             if ["task_complete", "turn_aborted"].contains(payload["type"] as? String ?? ""),
                 replayGate == nil
             {
@@ -172,7 +189,7 @@ extension CodexLogUsageScanner {
                 let scope = turnID.map { "turn:" + $0 } ?? "context:\(contextSequence)"
                 if payload["error"] is [String: Any] { failedBoundaries[scope] = usageBoundary }
                 if payload["type"] as? String == "turn_aborted" { abortedBoundaries[scope] = usageBoundary }
-                continue
+                return
             }
 
             // 첫 live task_started가 child 자신의 turn 시작 — replay된 task_started는 parent의 더 오래된 started_at 유지.
@@ -184,12 +201,12 @@ extension CodexLogUsageScanner {
                 {
                     replayGate = nil
                 }
-                continue
+                return
             }
             guard payload["type"] as? String == "token_count",
                 let timestampRaw = (object["timestamp"] as? String)?.trimmingCharacters(in: .whitespaces),
                 let timestamp = EgasuISO8601.date(from: timestampRaw)
-            else { continue }
+            else { return }
 
             let info = payload["info"] as? [String: Any]
             let totals = (info?["total_token_usage"] as? [String: Any]).map(RawUsage.init(json:))
@@ -203,7 +220,7 @@ extension CodexLogUsageScanner {
             if replayGate == nil, let totals, !totals.invalid,
                 let previous = previousTotals, totals.equalCounts(previous)
             {
-                continue
+                return
             }
             let modelOverride = modelName(in: payload) ?? info.flatMap(modelName(in:))
             if let parsedModel = modelOverride {
@@ -215,10 +232,10 @@ extension CodexLogUsageScanner {
 
             // replay된 parent history — delta baseline만 seed, usage 미방출.
             if replayGate != nil {
-                if payload["info"] == nil || payload["info"] is NSNull { continue }
+                if payload["info"] == nil || payload["info"] is NSNull { return }
                 previousTotals = totals.flatMap { $0.invalid ? nil : $0 }
                 cumulativeBaselineUnknown = previousTotals == nil
-                continue
+                return
             }
 
             var usage: RawUsage
@@ -242,12 +259,12 @@ extension CodexLogUsageScanner {
                 // 누적 기준이 끊겼으면 새 기준만 설정. 산정 불가한 증가분은 경고로 보존.
                 if cumulativeBaselineUnknown { usage.invalid = true }
             } else {
-                continue
+                return
             }
             if totals == nil, !usage.invalid,
                 usage.input == 0, usage.cached == 0, usage.output == 0, usage.reasoning == 0
             {
-                continue
+                return
             }
             let boundary = usageBoundary
             if lastWasUpdated, let last { updatedLastUsages[boundary] = last }
@@ -274,9 +291,9 @@ extension CodexLogUsageScanner {
                         invalidNumericValues: true
                     )
                 )
-                continue
+                return
             }
-            guard usage.input > 0 || usage.cached > 0 || usage.output > 0 || usage.reasoning > 0 else { continue }
+            guard usage.input > 0 || usage.cached > 0 || usage.output > 0 || usage.reasoning > 0 else { return }
             if totals == nil {
                 previousTotals = nil
                 cumulativeBaselineUnknown = true
